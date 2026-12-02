@@ -1302,7 +1302,7 @@ const en = {
       /* 2026-10-12: field table collapsed — one value line up front, full table behind
          fFull. f1-f8 stay as the detail rows inside the collapsed block. */
       fTitle: 'What you collect is the sheet you need',
-      fLead: 'Covers 20+ core fields: 180-day sales, 30-day visitors, inquiries & conversion, category & supplier data, price range & MOQ, main / SKU / description images & videos, ratings and photo reviews — export is what you get, no more page-by-page checking.',
+      fLead: 'Covers six field groups — sales, visitors, inquiry conversion, category, pricing and media: 180-day sales, 30-day visitors, inquiries & conversion, supplier and category data, price range & MOQ, main / SKU / description images and videos, ratings and photo reviews — export is what you get, no more page-by-page checking.',
       fFull: 'View the full field list',
       f1Name: 'Sales (180 days)',
       f1Desc: 'From the listing page’s structured data; detail-page text only as fallback',
