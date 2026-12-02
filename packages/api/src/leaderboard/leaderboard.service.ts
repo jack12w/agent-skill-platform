@@ -18,12 +18,12 @@ export class LeaderboardService {
    * 周期维度不再塞进 skill_count：周榜的「近 7 天新增」单独用 week_skills 暴露，
    * 否则全平台一周零上传时所有人都会显示「0 技能」，看起来像故障。
    *
-   * 分数公式（总榜保留技能数的「对数衰减」，让少数高价值技能也能压过大量平庸技能，
+   * 分数公式（保留技能数的「对数衰减」，让少数高价值技能也能压过大量平庸技能，
    * 避免排名随技能数量线性飙升）：
    * - 总榜：score = LOG(2, skill_count + 1) * 5 + 0.3 * likes_total + 0.3 * downloads_total
-   * - 周榜：score = 0.3 * likes_7d + 0.3 * downloads_7d
-   *         （周榜口径 = 本周互动排名；本周上传只用 week_skills 展示，不参与排名，
-   *           避免「0 新增技能」的主体靠技能数项空刷分数）
+   * - 周榜：score = LOG(2, week_skills + 1) * 5 + 0.3 * likes_7d + 0.3 * downloads_7d
+   *         （week_skills = 近 7 天新增技能数，上传本身算本周活跃；
+   *           展示层同时把总数和本周新增分开写，避免「0 技能」的误读）
    *
    * 团队条目额外暴露 member_count（成员总数）/ new_members（近 7 天新增，来自 team_members.joined_at）。
    */
@@ -47,23 +47,25 @@ export class LeaderboardService {
 
     // 技能数：两种榜单统一为「全部已发布技能数」
     const skillCountExpr = 'COUNT(DISTINCT s.id)';
-    // 周榜附加维度：近 7 天新增技能数（只展示，不参与排名）
+    // 周榜附加维度：近 7 天新增技能数（展示 + 参与周榜计分）
     const weekSkillsExpr =
       "COUNT(DISTINCT s.id) FILTER (WHERE s.created_at >= NOW() - INTERVAL '7 days')";
     const weekSkillsSelect = isWeekly ? `,\n        ${weekSkillsExpr} AS week_skills` : '';
 
-    // 周榜只按本周互动计分；总榜保留技能数的对数衰减项
+    // 周榜：本周新增技能数（对数衰减）+ 7 天互动；总榜保留总技能数的对数衰减项
     const scoreExpr = isWeekly
-      ? `COALESCE(SUM(${likeCol}), 0) * 0.3
+      ? `LOG(2, ${weekSkillsExpr} + 1) * 5
+          + COALESCE(SUM(${likeCol}), 0) * 0.3
           + COALESCE(SUM(${dlCol}), 0) * 0.3`
       : `LOG(2, ${skillCountExpr} + 1) * 5
           + COALESCE(SUM(${likeCol}), 0) * 0.3
           + COALESCE(SUM(${dlCol}), 0) * 0.3`;
 
-    // 周榜只保留本周有互动的主体（技能数已恒为正，不能再用它做门槛）；
-    // 总榜保留所有有已发布技能的主体
+    // 周榜 = 本周新增技能 > 0 或 本周有互动 > 0（上传本身也算活跃）；
+    // skill_count 已是总数、恒为正，不能再用它当门槛
     const havingExpr = isWeekly
-      ? `COALESCE(SUM(${likeCol}), 0) + COALESCE(SUM(${dlCol}), 0) > 0`
+      ? `${weekSkillsExpr} > 0
+        OR COALESCE(SUM(${likeCol}), 0) + COALESCE(SUM(${dlCol}), 0) > 0`
       : `${skillCountExpr} > 0
         OR COALESCE(SUM(${likeCol}), 0) + COALESCE(SUM(${dlCol}), 0) > 0`;
 
