@@ -161,6 +161,15 @@ export default function AiFdePage() {
     if (k === errField) { setErrField(''); setError(''); }
   };
 
+  /**
+   * 「选这档」「预约诊断」等按钮点了之后把预算区间填上，
+   * 再交给 <a href="#fde-contact"> 原生滚动到表单。
+   *
+   * 这里不抢焦点 —— 表单第一个空字段是「称呼」，把焦点给下拉框会让人以为只需填预算，
+   * 而且在手机上会直接弹出选择器、遮住刚滚下来的表单。
+   */
+  const pickTier = (t: string) => setForm((p) => ({ ...p, tier: t }));
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -274,6 +283,7 @@ export default function AiFdePage() {
               </div>
               <a
                 href="#fde-contact"
+                onClick={() => pickTier('diagnose')}
                 className="relative mt-5 w-full h-11 rounded-xl bg-white text-brand-700 text-sm font-bold hover:bg-brand-50 transition-colors flex items-center justify-center"
               >
                 预约 3 小时现场诊断
@@ -380,6 +390,7 @@ export default function AiFdePage() {
             </div>
             <a
               href="#fde-contact"
+              onClick={() => pickTier('diagnose')}
               className="shrink-0 h-10 px-5 rounded-xl bg-brand-600 text-white text-[13px] font-semibold hover:bg-brand-700 flex items-center"
             >
               预约诊断 →
@@ -436,6 +447,7 @@ export default function AiFdePage() {
                 <div className="text-[11px] text-white/45 mt-1">补贴价 · 4 个前提条件</div>
                 <a
                   href="#fde-contact"
+                  onClick={() => pickTier('diagnose')}
                   className="mt-3 h-11 px-6 rounded-xl bg-accent-400 text-neutral-900 text-[13.5px] font-bold hover:bg-accent-300 inline-flex items-center"
                 >
                   预约诊断
@@ -476,7 +488,7 @@ export default function AiFdePage() {
                   ))}
                 </ul>
                 <div className="mt-3 pt-3 border-t border-white/10 text-[11px] text-white/45">交付 10–15 天 · 验收 4 个场景跑通 + 定时任务</div>
-                <a href="#fde-contact" className="mt-4 h-10 rounded-xl border border-white/25 text-[13px] font-semibold hover:bg-white/10 flex items-center justify-center">选这档</a>
+                <a href="#fde-contact" onClick={() => pickTier('l1')} className="mt-4 h-10 rounded-xl border border-white/25 text-[13px] font-semibold hover:bg-white/10 flex items-center justify-center">选这档</a>
               </div>
 
               {/* L2 推荐 */}
@@ -501,7 +513,7 @@ export default function AiFdePage() {
                   ))}
                 </ul>
                 <div className="mt-3 pt-3 border-t border-neutral-200 text-[11px] text-neutral-500">交付 18–25 天 · 验收 3 个场景定时运行 + 4 份方案逐项确认</div>
-                <a href="#fde-contact" className="mt-4 h-10 rounded-xl bg-brand-600 text-white text-[13px] font-bold hover:bg-brand-700 flex items-center justify-center">选这档</a>
+                <a href="#fde-contact" onClick={() => pickTier('l2')} className="mt-4 h-10 rounded-xl bg-brand-600 text-white text-[13px] font-bold hover:bg-brand-700 flex items-center justify-center">选这档</a>
               </div>
 
               {/* L3 */}
@@ -523,7 +535,7 @@ export default function AiFdePage() {
                   ))}
                 </ul>
                 <div className="mt-3 pt-3 border-t border-white/10 text-[11px] text-white/45">交付 6–12 周 · 验收 按项目章程逐项</div>
-                <a href="#fde-contact" className="mt-4 h-10 rounded-xl border border-white/25 text-[13px] font-semibold hover:bg-white/10 flex items-center justify-center">先聊需求</a>
+                <a href="#fde-contact" onClick={() => pickTier('l3')} className="mt-4 h-10 rounded-xl border border-white/25 text-[13px] font-semibold hover:bg-white/10 flex items-center justify-center">先聊需求</a>
               </div>
             </div>
 
@@ -731,9 +743,9 @@ export default function AiFdePage() {
                     >
                       <option value="">请选择</option>
                       <option value="diagnose">先做 ¥1,980 诊断</option>
-                      <option value="l1">1 万档</option>
-                      <option value="l2">2 万档</option>
-                      <option value="l3">3.8 万以上</option>
+                      <option value="l1">L1 · 1 万档</option>
+                      <option value="l2">L2 · 2 万档</option>
+                      <option value="l3">L3 · 3.8 万以上</option>
                     </select>
                   </Field>
                   <Field id="fde-in-pain" label="现在最卡的一件事" span>
@@ -797,6 +809,7 @@ export default function AiFdePage() {
           <div className="text-center mt-6">
             <a
               href="#fde-contact"
+              onClick={() => pickTier('diagnose')}
               className="inline-flex items-center h-11 px-6 rounded-xl bg-neutral-900 text-white text-[13.5px] font-semibold hover:bg-neutral-800"
             >
               直接约 3 小时诊断
@@ -811,7 +824,7 @@ export default function AiFdePage() {
         <div className="text-[12.5px] text-neutral-500 mt-1.5">填完 AI 基建那 8 张表，你就知道自己的店该不该上 AI。</div>
         <div className="flex items-center justify-center gap-3 mt-4 flex-wrap">
           <Link href="/ai-fde/course/1" className="h-10 px-5 rounded-xl bg-accent-600 text-white text-[13px] font-semibold flex items-center hover:bg-accent-700">从第一堂开始</Link>
-          <a href="#fde-contact" className="h-10 px-5 rounded-xl border border-neutral-300 bg-white text-[13px] font-semibold flex items-center hover:border-brand-300 hover:text-brand-700">预约诊断</a>
+          <a href="#fde-contact" onClick={() => pickTier('diagnose')} className="h-10 px-5 rounded-xl border border-neutral-300 bg-white text-[13px] font-semibold flex items-center hover:border-brand-300 hover:text-brand-700">预约诊断</a>
         </div>
       </section>
     </div>
