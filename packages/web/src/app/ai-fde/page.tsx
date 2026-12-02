@@ -232,7 +232,7 @@ export default function AiFdePage() {
             真到自己跑不动那一步，下半页有工程师进场替你搭。
           </p>
 
-          <div className="grid md:grid-cols-2 gap-4 mt-8 md:mt-9 max-w-[980px]">
+          <div className="grid md:grid-cols-2 gap-4 mt-8 md:mt-9">
             {/* 左：免费 */}
             <div className="rounded-2xl bg-white border border-accent-200 p-5 md:p-6 shadow-sm hover:shadow-md transition-shadow flex flex-col">
               <div className="flex items-center justify-between mb-3 gap-2">
@@ -245,7 +245,7 @@ export default function AiFdePage() {
               </p>
               <div className="flex items-center gap-2.5 mt-4 text-xs text-neutral-500 flex-wrap">
                 <span>4 堂课</span><span className="w-1 h-1 rounded-full bg-neutral-300" />
-                <span>在线工具卡可保存</span><span className="w-1 h-1 rounded-full bg-neutral-300" />
+                <span>边填边存 · 存本机</span><span className="w-1 h-1 rounded-full bg-neutral-300" />
                 <span>登录免费</span>
               </div>
               <Link

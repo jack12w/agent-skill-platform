@@ -61,8 +61,10 @@ export default function CourseOnePage() {
           <div className="text-[11px] font-bold tracking-wider text-accent-700 mb-2">第一堂 · AI 基建</div>
           <h1 className="text-2xl font-bold tracking-tight">登录后打开工具卡</h1>
           <p className="text-sm text-neutral-600 mt-3 leading-relaxed">
-            工具卡会边填边存，需要绑定到你的账号才能保存进度。
-            登录后自动回到这张卡，不用重新找入口。
+            卡里填的东西<b className="text-neutral-800">只存在你这台设备的浏览器里</b>，不上传服务器 ——
+            刷新、关掉再打开都在，但换设备或清缓存就没有了。</p>
+          <p className="text-sm text-neutral-600 mt-2 leading-relaxed">
+            担心丢就先点右上「备份 .json」，换电脑时再「导入」。
           </p>
           <div className="mt-6 flex items-center justify-center gap-3">
             <Link
@@ -75,7 +77,7 @@ export default function CourseOnePage() {
               先看看课程
             </Link>
           </div>
-          <p className="text-[11px] text-neutral-400 mt-6">4 堂课 · 在线工具卡可保存 · 全程免费</p>
+          <p className="text-[11px] text-neutral-400 mt-6">4 堂课 · 进度存本机 · 全程免费</p>
         </div>
       )}
 
