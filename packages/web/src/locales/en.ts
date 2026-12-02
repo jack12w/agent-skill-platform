@@ -1,6 +1,7 @@
 const en = {
   nav: {
     skills: 'Skills',
+    aiFde: 'AI FDE',
     leaderboard: 'Leaderboard',
     plugins: 'Plugins',
     dashboard: 'Dashboard',
@@ -624,6 +625,7 @@ const en = {
     comments: 'Comments',
     teams: 'Teams',
     feedbacks: 'Feedback',
+    fdeLeads: 'FDE Leads',
     logs: 'Audit Log',
     settings: 'Settings',
     published: 'Published',

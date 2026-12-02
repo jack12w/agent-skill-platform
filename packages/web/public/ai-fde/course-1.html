@@ -1,0 +1,796 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>学员工具卡 · 第一堂 AI 基建</title>
+<style>
+:root{
+  --brand:#7C3AED; --brand-d:#6D28D9; --bg:#F5F6F8; --card:#FFFFFF;
+  --ink:#1F2937; --ink2:#4B5563; --muted:#6B7280; --line:#D8DEE7; --line2:#E5E7EB;
+  --warn:#B45309; --danger:#B42318; --ok:#2F7D5B; --r:16px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--ink);
+  font-family:'Microsoft YaHei','PingFang SC','Hiragino Sans GB',sans-serif;
+  font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer;border:none;background:none;font-size:14px}
+input,textarea,select{font-family:inherit;font-size:15px;color:var(--ink)}
+a{color:var(--brand);text-decoration:none}
+
+/* ===== 顶栏 ===== */
+.topbar{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.94);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--line2)}
+.topbar-in{max-width:1400px;margin:0 auto;padding:13px 24px;
+  display:flex;align-items:center;gap:20px}
+.brand{display:flex;align-items:baseline;gap:10px;flex:0 0 auto}
+.brand b{font-size:17px;letter-spacing:.5px}
+.brand span{font-size:12px;color:var(--muted);letter-spacing:1px}
+.prog-wrap{flex:1;display:flex;align-items:center;gap:12px;min-width:0}
+.prog-bar{flex:1;height:7px;background:#E8ECF2;border-radius:99px;overflow:hidden;min-width:60px}
+.prog-fill{height:100%;width:0;background:linear-gradient(90deg,#7C3AED,#A78BFA);
+  border-radius:99px;transition:width .35s ease}
+.prog-txt{font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.prog-txt b{color:var(--brand);font-size:15px}
+.actions{display:flex;gap:8px;flex:0 0 auto}
+.btn{padding:8px 14px;border-radius:9px;border:1px solid var(--line);
+  background:#fff;color:var(--ink2);transition:.15s;white-space:nowrap}
+.btn:hover{border-color:var(--brand);color:var(--brand)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:bold}
+.btn.primary:hover{background:var(--brand-d);border-color:var(--brand-d);color:#fff}
+.save-state{font-size:12px;color:var(--muted);white-space:nowrap;min-width:74px;text-align:right}
+
+/* ===== 布局 ===== */
+.layout{max-width:1400px;margin:0 auto;padding:26px 24px 80px;display:grid;
+  grid-template-columns:228px 1fr;gap:28px;align-items:start}
+.side{position:sticky;top:86px}
+.side-h{font-size:11px;color:var(--muted);letter-spacing:1.5px;margin:0 0 10px 12px}
+.side a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;
+  color:var(--ink2);font-size:14px;transition:.15s}
+.side a:hover{background:#fff;color:var(--brand)}
+.side a.on{background:#fff;color:var(--brand);font-weight:bold;box-shadow:0 1px 3px rgba(31,41,55,.06)}
+.side a i{width:6px;height:6px;border-radius:50%;background:var(--line);flex:0 0 auto}
+.side a.on i{background:var(--brand)}
+.side a em{margin-left:auto;font-style:normal;font-size:11px;color:var(--muted)}
+.side a.done em{color:var(--ok);font-weight:bold}
+.side-foot{margin-top:18px;padding:14px;background:#fff;border-radius:12px;
+  font-size:12px;color:var(--muted);line-height:1.7}
+
+/* ===== 卡片 ===== */
+.mod{background:var(--card);border-radius:var(--r);padding:26px 28px;margin-bottom:20px;
+  scroll-margin-top:86px;box-shadow:0 1px 2px rgba(31,41,55,.04)}
+.mod-hd{display:flex;align-items:flex-start;gap:14px;margin-bottom:6px}
+.mod-no{width:34px;height:34px;border-radius:10px;background:#F5F3FF;color:var(--brand);
+  font-weight:bold;font-size:14px;display:flex;align-items:center;justify-content:center;
+  flex:0 0 auto;font-variant-numeric:tabular-nums}
+.mod-t{flex:1}
+.mod-t h2{font-size:20px;letter-spacing:.3px}
+.mod-t p{font-size:13px;color:var(--muted);margin-top:2px}
+.mod-tool{display:flex;gap:6px;flex:0 0 auto}
+.mini{padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:#fff;
+  color:var(--muted);font-size:12px;transition:.15s}
+.mini:hover{border-color:var(--brand);color:var(--brand)}
+.mod-hr{height:1px;background:var(--line2);margin:16px 0 20px}
+
+/* ===== 表单 ===== */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 16px}
+.grid.two{grid-template-columns:repeat(2,1fr)}
+.f{display:flex;flex-direction:column;gap:6px;min-width:0}
+.f.wide{grid-column:1/-1}
+.f label{font-size:13px;color:var(--ink2);font-weight:bold;display:flex;gap:5px;align-items:center}
+.f label .req{color:#D9534F;font-weight:normal}
+.f input,.f textarea,.f select{width:100%;padding:9px 11px;border:1px solid var(--line);
+  border-radius:8px;background:#FCFDFE;outline:none;transition:.15s;font-size:14.5px}
+.f input:focus,.f textarea:focus,.f select:focus{border-color:var(--brand);
+  background:#fff;box-shadow:0 0 0 3px rgba(74,144,217,.12)}
+.f textarea{resize:vertical;min-height:62px;line-height:1.6}
+.f .hint{font-size:11.5px;color:#9AA3AF;margin-top:-2px}
+.f.filled input,.f.filled textarea{border-color:#BBE0CB;background:#F8FDFA}
+
+/* ===== SKU 卡 ===== */
+.sku{border:1px solid var(--line);border-radius:14px;padding:18px 20px;margin-bottom:14px;background:#FCFDFE}
+.sku-hd{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.sku-hd b{font-size:15px}
+.sku-hd .del{margin-left:auto;color:var(--muted);font-size:12px;padding:4px 8px;border-radius:6px}
+.sku-hd .del:hover{background:#FDECEA;color:var(--danger)}
+.sku .grid{grid-template-columns:repeat(4,1fr);gap:10px 12px}
+.add-sku{width:100%;padding:12px;border:1.5px dashed var(--line);border-radius:12px;
+  color:var(--muted);font-size:14px;background:#fff;transition:.15s}
+.add-sku:hover{border-color:var(--brand);color:var(--brand);background:#FAF5FF}
+
+/* ===== 验收 ===== */
+.qa{display:flex;align-items:flex-start;gap:14px;padding:14px 0;border-bottom:1px solid var(--line2)}
+.qa:last-child{border-bottom:none}
+.qa-q{flex:1;min-width:0}
+.qa-q .t{font-size:14.5px;color:var(--ink);margin-bottom:8px}
+.qa-q .t b{color:var(--brand);margin-right:6px;font-variant-numeric:tabular-nums}
+.qa-q input{width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:7px;
+  font-size:13px;background:#FCFDFE;outline:none}
+.qa-q input:focus{border-color:var(--brand);background:#fff}
+.qa-sel{width:104px;flex:0 0 auto;padding:7px 8px;border:1px solid var(--line);
+  border-radius:7px;background:#FCFDFE;font-size:13px;outline:none}
+.qa-sel.pass{border-color:#BBE0CB;background:#F8FDFA;color:var(--ok);font-weight:bold}
+.qa-sel.fail{border-color:#F5C6C2;background:#FDF4F3;color:var(--danger);font-weight:bold}
+
+/* ===== 底部提示 ===== */
+.tip{background:#1F2937;color:#C9D2DE;border-radius:var(--r);padding:20px 24px;
+  font-size:13.5px;line-height:1.8}
+.tip b{color:#F4A261}
+.tip code{background:#374151;padding:1px 6px;border-radius:4px;font-size:12.5px;color:#E5E7EB}
+
+/* ===== 响应式 ===== */
+@media(max-width:1080px){
+  .grid{grid-template-columns:repeat(2,1fr)}
+  .sku .grid{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:900px){
+  .topbar-in{flex-wrap:wrap;padding:10px 16px;gap:10px}
+  .prog-wrap{order:3;width:100%;flex-basis:100%}
+  .actions{margin-left:auto}
+}
+@media(max-width:700px){
+  .layout{grid-template-columns:1fr;padding:18px 14px 60px}
+  .side{position:static;order:-1}
+  .side a{display:inline-flex;margin:0 6px 6px 0;padding:6px 10px;font-size:12.5px}
+  .side a em{display:none}
+  .side-h,.side-foot{display:none}
+  .grid,.grid.two{grid-template-columns:1fr}
+  .sku .grid{grid-template-columns:1fr 1fr}
+  .mod{padding:20px 18px}
+  .qa{flex-direction:column;gap:8px}
+  .qa-sel{width:100%}
+}
+
+/* ===== 站内推广条（直接访问时出现；被 /ai-fde/course/1 的 iframe 嵌入时隐藏）===== */
+.sdp-bar{display:flex;align-items:center;gap:10px;height:34px;padding:0 16px;
+  background:linear-gradient(90deg,var(--brand-d),var(--brand));color:#fff;
+  font-size:12.5px;line-height:1;white-space:nowrap;overflow:hidden}
+.sdp-bar a{color:#fff}
+.sdp-bar .sdp-back{flex:0 0 auto;font-weight:700;letter-spacing:.3px;opacity:.9}
+.sdp-bar .sdp-back:hover{opacity:1;text-decoration:underline}
+.sdp-bar .sdp-split{flex:0 0 auto;width:1px;height:14px;background:rgba(255,255,255,.35)}
+.sdp-bar .sdp-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:rgba(255,255,255,.86)}
+.sdp-bar .sdp-cta{flex:0 0 auto;font-weight:700;font-size:12px;padding:5px 11px;
+  border-radius:99px;background:#fff;color:var(--brand-d)}
+.sdp-bar .sdp-cta:hover{background:#F5F3FF}
+html.sdp-embedded .sdp-bar{display:none}
+@media(max-width:640px){
+  .sdp-bar{height:32px;padding:0 10px;gap:8px;font-size:11.5px}
+  .sdp-bar .sdp-txt{display:none}
+}
+
+/* ===== 打印 ===== */
+@media print{
+  @page{size:A4;margin:14mm}
+  body{background:#fff;font-size:11pt}
+  .sdp-bar,.topbar,.side,.mod-tool,.add-sku,.sku-hd .del,.tip{display:none!important}
+  .layout{display:block;padding:0;max-width:none}
+  .mod{box-shadow:none;border:1px solid #ccc;page-break-inside:avoid;margin-bottom:10mm;padding:14px}
+  .f input,.f textarea{background:#fff!important;border:none!important;
+    border-bottom:1px solid #ddd!important;border-radius:0!important;box-shadow:none!important}
+  .grid{grid-template-columns:repeat(3,1fr)}
+  .sku .grid{grid-template-columns:repeat(4,1fr)}
+}
+</style>
+<!-- 被 /ai-fde/course/1 用 iframe 嵌入时隐藏推广条，避免与站内统一导航重复 -->
+<script>if(window.self!==window.top)document.documentElement.classList.add('sdp-embedded');</script>
+</head>
+<body>
+
+<div class="sdp-bar" role="region" aria-label="SkillDepot 导航">
+  <a class="sdp-back" href="/ai-fde">← SkillDepot</a>
+  <span class="sdp-split" aria-hidden="true"></span>
+  <span class="sdp-txt">这张卡能自己填完最好；真填不动，工程师进场替你搭。</span>
+  <a class="sdp-cta" href="/ai-fde#fde-contact">看 FDE 服务 →</a>
+</div>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <b>学员工具卡</b><span>第一堂 · AI 基建</span>
+    </div>
+    <div class="prog-wrap">
+      <div class="prog-bar"><div class="prog-fill" id="pf"></div></div>
+      <div class="prog-txt"><b id="pct">0%</b> · 已完成 <span id="doneCnt">0</span>/8 类</div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="btnMd">导出知识库 .md</button>
+      <button class="btn" id="btnJson">备份 .json</button>
+      <button class="btn" id="btnPrint">打印 / PDF</button>
+      <button class="btn" id="btnClear">清空</button>
+      <span class="save-state" id="saveState">未保存</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="side" id="side">
+    <p class="side-h">填写顺序</p>
+  </nav>
+  <main id="main"></main>
+</div>
+
+<script>
+/* ================= 数据定义 ================= */
+const T = 1; // text
+const A = 2; // textarea
+
+const MODULES = [
+  {
+    id:'company', no:'01', title:'公司资料',
+    desc:'12 个字段，填完 AI 才知道你是谁、有多大产能',
+    fields:[
+      ['founded','成立年份','2013（营业执照口径）',T,1],
+      ['staff','员工人数','180 人（车间 140）',T,1],
+      ['area','厂房面积','6000㎡（自有 / 租赁）',T,1],
+      ['capacity','月产能','12 万件（分品类给）',T,1],
+      ['category','主营类目','瑜伽裤、运动内衣、瑜伽垫',T,1],
+      ['market','主要市场','北美 60% / 欧洲 25%',T,1],
+      ['cert','认证资质','BSCI、OEKO-TEX（写有效期）',T,1],
+      ['payment','付款方式','30% 定金 + 70% 见提单',T,1],
+      ['rd','研发能力','打版师 3 人 / 月出样 40 款',T,0],
+      ['qc','质检流程','面料检 / 半检 / 尾检，AQL 2.5',T,0],
+      ['clients','客户类型','品牌商 / 批发商 / 电商卖家',T,0],
+      ['expo','参展经历','广交会 / 德国 ISPO',T,0]
+    ]
+  },
+  {
+    id:'position', no:'03', title:'企业定位',
+    desc:'定位卡是给 AI 的过滤器：这句话该不该说、这个客户该不该接',
+    fields:[
+      ['maincat','主攻类目','瑜伽服（裤装 60% / 上衣 30%）',T,1],
+      ['target','目标客户','北美中端品牌商与精品健身工作室',T,1],
+      ['price','价格带','FOB $5.5–7.5，不做 $3 以下',T,1],
+      ['edge','差异化','裸感面料 + 7 天打样 + 小单 200 起',T,1],
+      ['nogo','不做什么（最重要）','不接超低价大单、不做无认证面料、不接仿牌',A,1]
+    ]
+  },
+  {
+    id:'custom', no:'04', title:'定制规则',
+    desc:'把「能做」和「不能做」都写死，AI 才不会替你乱答应',
+    fields:[
+      ['oem','OEM 起订量','现有版 200 件 / 改版 500 件',T,1],
+      ['odm','ODM 起订量','1000 件，含打版',T,1],
+      ['sample','打样费与周期','$50 / 款，7 天出样，大货退',T,1],
+      ['mold','开版 / 开模费','$300 起，2000 件返',T,0],
+      ['color','改色 / 改标','换色 500 件起 / 换标 200 件起',T,1],
+      ['pack','包装定制','吊牌 / 袋型可改，500 件起',T,0],
+      ['lead','定制交期','打样 7 天 + 大货 25–30 天',T,1],
+      ['no','明确不接','50 件以下、无认证面料、仿牌',A,1]
+    ]
+  },
+  {
+    id:'logistics', no:'05', title:'物流规则',
+    desc:'给区间不给单点，客户问多久才有安全答案',
+    fields:[
+      ['terms','贸易方式','FOB 宁波 / CIF 可谈 / 不做 DDP',T,1],
+      ['port','起运港','宁波 / 上海，就近选',T,0],
+      ['sea','海运时效','美西 18–22 天 / 欧基港 30–35 天',T,1],
+      ['air','空运时效','5–7 天，$6.5/kg 起（按季调）',T,0],
+      ['express','快递','样品 DHL 3–5 天，运费到付',T,0],
+      ['load','装箱率','60 件/箱 · 0.09 CBM · 20GP 约 300 箱',T,1],
+      ['peak','旺季延误','9–12 月舱位紧张，交期加 10 天',T,1],
+      ['ban','不发货地区','受制裁地区 / 战乱地区',T,1]
+    ]
+  },
+  {
+    id:'aftersale', no:'06', title:'售后规则',
+    desc:'先划承诺范围，再谈服务态度',
+    fields:[
+      ['warranty','质保期','大货交付后 90 天内',T,1],
+      ['judge','质量问题判定','色差 / 开线 / 尺寸偏差标准',T,1],
+      ['cap','赔付上限','按瑕疵件数折价，不超过订单额 30%',T,1],
+      ['return','退换条件','批量瑕疵超 3% 可返修或补货',T,1],
+      ['sla','响应时效','工作日 24 小时内给方案',T,1],
+      ['esc','升级路径','业务员 → 主管 → 老板，几小时到',T,0],
+      ['red','红线（写进资料，AI 才会守住）','不承诺平台交易外的私下赔付；不承诺无检测依据的「100% 不褪色」；不替客户承担清关与关税',A,1]
+    ]
+  },
+  {
+    id:'sop', no:'07', title:'业务 SOP',
+    desc:'四个流程，每段写清触发、步骤、时效、谁放行',
+    sop:[
+      ['询盘响应','新询盘 / RFQ 报价邀请','判意图 → 查背调 → 首轮回复','工作时段 2 小时内','业务员自审'],
+      ['报价审批','客户问价 / 议价','取阶梯价 → 算让利 → 出 PI','24 小时内出 PI','主管 / 老板（低于底价）'],
+      ['跟单节点','订单确认','定金 → 备料 → 生产 → 尾检 → 订舱 → 报关 → 提单','每节点主动报进度','业务员'],
+      ['异常处理','延迟 / 瑕疵 / 索赔 / 拒收','先给方案，再给原因','24 小时内必须有回复','主管']
+    ]
+  }
+];
+
+const SKU_FIELDS = [
+  ['sku','SKU 编号','YG-P01-BLK-M'],
+  ['name','品名','高腰裸感瑜伽裤'],
+  ['spec','规格尺寸','S–XL，裤长 88cm'],
+  ['material','材质成分','78% 锦纶 + 22% 氨纶'],
+  ['craft','工艺','四针六线 · 无痕压胶'],
+  ['color','颜色','黑 / 雾灰 / 藕粉'],
+  ['moq','MOQ','现货色 200 件 / 定染色 1000 件'],
+  ['ladder','阶梯价','200–499 / 500–999 / 1000+'],
+  ['fob','FOB 价','$6.8 / $6.2 / $5.7'],
+  ['cert','认证','OEKO-TEX 100'],
+  ['lead','生产交期','现货 7 天 / 定制 25 天'],
+  ['pack','包装方式','独立 PE 袋 + 吊牌'],
+  ['carton','箱规','60 件/箱，0.09 CBM'],
+  ['weight','毛重 / 净重','13.5kg 毛 / 12.8kg 净']
+];
+
+const QA = [
+  ['我们主推款的 MOQ 是多少？现货色和定染色有区别吗？','产品主数据'],
+  ['这个型号从确认定金到出货要几天？旺季要加几天？','交期边界'],
+  ['客户要改 logo 和包装，起订多少、加多少钱、多久？','定制规则'],
+  ['1000 件到洛杉矶，FOB 和到岸大概什么价、多久？','物流规则'],
+  ['大货出现批量开线，你们怎么赔？多久给方案？','售后红线']
+];
+
+const KEY = 'xhj_lesson1_tool_v2';
+let state = load();
+
+function blank(){
+  const s = {company:{},position:{},custom:{},logistics:{},aftersale:{},sop:{},sku:[],qa:[]};
+  MODULES.forEach(m=>{
+    if(m.sop){ s.sop = m.sop.map(()=>['','','','']); }
+    else { m.fields.forEach(f=>s[m.id][f[0]]=''); }
+  });
+  s.sku = [ newSku() ];
+  s.qa = QA.map(()=>['','','']);
+  return s;
+}
+function newSku(){ const o={}; SKU_FIELDS.forEach(f=>o[f[0]]=''); return o; }
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(!raw) return blank();
+    const s = JSON.parse(raw);
+    const b = blank();
+    // 合并，兼容字段增减
+    Object.keys(b).forEach(k=>{
+      if(k==='sku'){ s.sku = (Array.isArray(s.sku)&&s.sku.length)?s.sku:b.sku; }
+      else if(k==='qa'){ s.qa = (Array.isArray(s.qa)&&s.qa.length===QA.length)?s.qa:b.qa; }
+      else if(k==='sop'){ s.sop = (Array.isArray(s.sop)&&s.sop.length===4)?s.sop:b.sop; }
+      else { s[k] = Object.assign(b[k], s[k]||{}); }
+    });
+    return s;
+  }catch(e){ return blank(); }
+}
+
+let saveTimer=null, dirty=false;
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(()=>{
+    try{
+      localStorage.setItem(KEY, JSON.stringify(state));
+      const d = new Date();
+      document.getElementById('saveState').textContent =
+        '已保存 ' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+      dirty = false;
+    }catch(e){
+      document.getElementById('saveState').textContent = '保存失败';
+    }
+  }, 500);
+}
+window.addEventListener('beforeunload', e=>{
+  if(dirty){ e.preventDefault(); e.returnValue=''; }
+});
+
+/* ================= 渲染 ================= */
+const main = document.getElementById('main');
+const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+function fieldHtml(modId,k,label,ph,type,req,idx){
+  const v = state[modId][k] || '';
+  const cls = 'f' + (v.trim()?' filled':'');
+  const phx = esc(ph);
+  const attrs = `data-mod="${modId}" data-k="${esc(k)}" data-idx="${idx==null?'':idx}"`;
+  if(type===A){
+    return `<div class="${cls}"><label>${esc(label)}${req?'<span class="req">*</span>':''}</label>
+      <textarea ${attrs} rows="3" placeholder="${phx}">${esc(v)}</textarea></div>`;
+  }
+  return `<div class="${cls}"><label>${esc(label)}${req?'<span class="req">*</span>':''}</label>
+    <input ${attrs} type="text" placeholder="${phx}" value="${esc(v)}"></div>`;
+}
+
+function modHtml(m){
+  let body='';
+  if(m.sop){
+    body = '<div style="display:flex;flex-direction:column;gap:12px">' + m.sop.map((row,i)=>`
+      <div style="border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:#FCFDFE">
+        <b style="font-size:15px">${esc(row[0])}</b>
+        <div style="height:1px;background:var(--line2);margin:10px 0 12px"></div>
+        <div class="grid two" style="gap:10px">
+          ${fieldHtml('sop',i+'a','触发条件',row[1],T,1,i)}
+          ${fieldHtml('sop',i+'b','步骤',row[2],T,1,i)}
+          ${fieldHtml('sop',i+'c','时效',row[3],T,1,i)}
+          ${fieldHtml('sop',i+'d','谁放行',row[4],T,1,i)}
+        </div>
+      </div>`).join('') + '</div>';
+  } else {
+    body = '<div class="grid">' + m.fields.map(f=>fieldHtml(m.id,f[0],f[1],f[2],f[3],f[4])).join('') + '</div>';
+  }
+  return `<section class="mod" id="m-${m.id}">
+    <div class="mod-hd">
+      <div class="mod-no">${m.no}</div>
+      <div class="mod-t"><h2>${esc(m.title)}</h2><p>${esc(m.desc)}</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="${m.id}">复制本模块 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>${body}
+  </section>`;
+}
+
+function skuHtml(){
+  const rows = state.sku.map((s,i)=>{
+    const cells = SKU_FIELDS.map(f=>{
+      const v = s[f[0]]||'';
+      return `<div class="f${v.trim()?' filled':''}"><label>${esc(f[1])}</label>
+        <input data-mod="sku" data-k="${esc(f[0])}" data-idx="${i}" type="text"
+        placeholder="${esc(f[2])}" value="${esc(v)}"></div>`;
+    }).join('');
+    return `<div class="sku">
+      <div class="sku-hd"><b>SKU ${i+1}</b>
+        ${state.sku.length>1?`<button class="del" data-delsku="${i}">删除</button>`:''}</div>
+      <div class="grid">${cells}</div>
+    </div>`;
+  }).join('');
+  return `<section class="mod" id="m-skuP">
+    <div class="mod-hd">
+      <div class="mod-no">02</div>
+      <div class="mod-t"><h2>产品资料（主数据表）</h2>
+        <p>14 个字段 × 每个常卖 SKU。课堂先填最常卖的 3–10 个，其余标待补</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="skuP">复制本模块 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>${rows}
+    <button class="add-sku" id="addSku">＋ 新增一个 SKU</button>
+  </section>`;
+}
+
+function qaHtml(){
+  const rows = QA.map((q,i)=>{
+    const st = state.qa[i][2]||'';
+    const cls = st==='pass'?'pass':(st==='fail'?'fail':'');
+    return `<div class="qa">
+      <div class="qa-q">
+        <div class="t"><b>Q${i+1}</b>${esc(q[0])}</div>
+        <input data-mod="qa" data-k="src" data-idx="${i}" placeholder="答对了指到出处：${esc(q[1])}" value="${esc(state.qa[i][0]||'')}">
+      </div>
+      <select class="qa-sel ${cls}" data-mod="qa" data-k="st" data-idx="${i}">
+        <option value="">待验</option>
+        <option value="pass"${st==='pass'?' selected':''}>答对</option>
+        <option value="fail"${st==='fail'?' selected':''}>答错</option>
+      </select>
+    </div>`;
+  }).join('');
+  return `<section class="mod" id="m-qa">
+    <div class="mod-hd">
+      <div class="mod-no">08</div>
+      <div class="mod-t"><h2>五问验收</h2>
+        <p>五题全对，且能指到是哪份资料给的这个答案，才算知识库建完</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="qa">复制验收记录 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>${rows}
+  </section>`;
+}
+
+function render(){
+  let html='';
+  html += modHtml(MODULES[0]);      // 01 公司
+  html += skuHtml();                // 02 产品
+  html += modHtml(MODULES[1]);      // 03 定位
+  html += modHtml(MODULES[2]);      // 04 定制
+  html += modHtml(MODULES[3]);      // 05 物流
+  html += modHtml(MODULES[4]);      // 06 售后
+  html += modHtml(MODULES[5]);      // 07 SOP
+  html += qaHtml();                 // 08 验收
+  html += `<div class="tip">
+    <b>填完怎么用：</b>点右上「导出知识库 .md」，得到一份可直接上传 Accio Work 知识库的文档。
+    课堂内做完这 8 类，第二堂的 RFQ 与全站推才有得谈——投放词和回复口径，全部来自你这里填的字段。<br>
+    <b>数据只存在你本机浏览器</b>（localStorage），不上传任何服务器。换电脑请先「备份 .json」。
+    <code>缺的字段写「待补」，别猜</code>——猜出来的数字，AI 会原样发给客户。
+  </div>`;
+  main.innerHTML = html;
+  renderNav();
+  updateProgress();
+  bindNav();
+}
+
+function renderNav(){
+  const side = document.getElementById('side');
+  const items = [
+    ['company','公司资料'],['skuP','产品资料'],['position','企业定位'],
+    ['custom','定制规则'],['logistics','物流规则'],['aftersale','售后规则'],
+    ['sop','业务 SOP'],['qa','五问验收']
+  ];
+  side.querySelectorAll('a,.side-foot').forEach(a=>a.remove());
+  items.forEach(([id,name],i)=>{
+    const a = document.createElement('a');
+    a.href = '#m-'+id;
+    a.dataset.id = id;
+    a.innerHTML = `<i></i>${name}<em>${String(i+1).padStart(2,'0')}</em>`;
+    side.appendChild(a);
+  });
+  const foot = document.createElement('div');
+  foot.className='side-foot';
+  foot.innerHTML = '「*」为必填。填不完就写「待补」，<br>空着比写错更危险。';
+  side.appendChild(foot);
+}
+
+let navBound = false;
+function bindNav(){
+  if(!navBound){
+    window.addEventListener('scroll', highlightNav, {passive:true});
+    window.addEventListener('resize', highlightNav);
+    navBound = true;
+  }
+  highlightNav();
+}
+function highlightNav(){
+  const links = [...document.querySelectorAll('.side a')];
+  const mods = [...document.querySelectorAll('.mod')];
+  if(!links.length || !mods.length) return;
+  let cur = mods[0];
+  for(const m of mods){ if(m.getBoundingClientRect().top <= 140) cur = m; }
+  const id = cur.id.replace('m-','');
+  links.forEach(l=>l.classList.toggle('on', l.dataset.id===id));
+}
+
+/* ================= 输入绑定 ================= */
+main.addEventListener('input', e=>{
+  const t = e.target;
+  const mod = t.dataset.mod;
+  if(!mod) return;
+  const k = t.dataset.k;
+  const idx = t.dataset.idx;
+  const val = t.value;
+
+  if(mod==='sku'){
+    state.sku[+idx][k] = val;
+  } else if(mod==='qa'){
+    state.qa[+idx][k==='st'?2:0] = val;
+    if(k==='st'){ t.className = 'qa-sel ' + (val==='pass'?'pass':val==='fail'?'fail':''); }
+  } else if(mod==='sop'){
+    const i = +idx;
+    const pos = {a:0,b:1,c:2,d:3}[k.slice(-1)];
+    state.sop[i][pos] = val;
+  } else {
+    state[mod][k] = val;
+  }
+
+  const wrap = t.closest('.f');
+  if(wrap) wrap.classList.toggle('filled', val.trim().length>0);
+
+  dirty = true;
+  document.getElementById('saveState').textContent = '输入中…';
+  save();
+  updateProgress();
+});
+
+main.addEventListener('change', e=>{
+  if(e.target.dataset.mod==='qa' && e.target.dataset.k==='st'){
+    dirty = true; save(); updateProgress();
+  }
+});
+
+main.addEventListener('click', e=>{
+  const add = e.target.closest('#addSku');
+  if(add){
+    state.sku.push(newSku()); save(); render(); 
+    window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'});
+    return;
+  }
+  const del = e.target.closest('[data-delsku]');
+  if(del){
+    const i = +del.dataset.delsku;
+    if(state.sku.length<=1) return;
+    if(!confirm('删除 SKU '+(i+1)+'？该行内容会一起删掉。')) return;
+    state.sku.splice(i,1); save(); render(); return;
+  }
+  const cp = e.target.closest('[data-copy]');
+  if(cp){ copyModule(cp.dataset.copy, cp); return; }
+});
+
+/* ================= 完成度 ================= */
+function modProgress(id){
+  if(id==='skuP'){
+    const filled = state.sku.reduce((n,s)=>n+SKU_FIELDS.filter(f=>(s[f[0]]||'').trim()).length,0);
+    return Math.min(1, filled/(SKU_FIELDS.length*Math.max(1,Math.min(state.sku.length,3))));
+  }
+  if(id==='qa'){
+    const done = state.qa.filter(q=>q[2]).length;
+    const pass = state.qa.filter(q=>q[2]==='pass').length;
+    return Math.min(1, (done*0.5 + pass*0.5)/5);
+  }
+  if(id==='sop'){
+    const total = 16, filled = state.sop.flat().filter(v=>(v||'').trim()).length;
+    return filled/total;
+  }
+  const m = MODULES.find(x=>x.id===id);
+  if(!m) return 0;
+  const total = m.fields.length;
+  const filled = m.fields.filter(f=>(state[m.id][f[0]]||'').trim()).length;
+  return filled/total;
+}
+
+function updateProgress(){
+  const ids = ['company','skuP','position','custom','logistics','aftersale','sop','qa'];
+  let sum=0, done=0;
+  ids.forEach(id=>{
+    const p = modProgress(id);
+    sum += p;
+    if(p>=0.8) done++;
+    const a = document.querySelector('.side a[data-id="'+id+'"]');
+    if(a){ a.classList.toggle('done', p>=0.8); a.querySelector('em').textContent = p>=0.8?'✓':Math.round(p*100)+'%'; }
+  });
+  const pct = Math.round(sum/ids.length*100);
+  document.getElementById('pf').style.width = pct+'%';
+  document.getElementById('pct').textContent = pct+'%';
+  document.getElementById('doneCnt').textContent = done;
+}
+
+/* ================= 导出 Markdown ================= */
+const V = (mod,id,k)=> (state[mod][k]||'').trim() || '待补';
+/* SOP 是二维数组，不能走 V()。pos: 0 触发 / 1 步骤 / 2 时效 / 3 放行 */
+const SV = (i,pos)=> ((state.sop[i] && state.sop[i][pos]) || '').trim() || '待补';
+
+function moduleMd(id){
+  const L=[];
+  const m = MODULES.find(x=>x.id===id);
+  if(id==='company'){
+    L.push('# 公司资料','');
+    L.push('> 用于回答「你是谁、有多大产能、能不能接这个单」。字段名不要改，值随实际情况更新。','');
+    m.fields.forEach(f=>L.push('- **'+f[1]+'**：'+V('company',null,f[0])));
+    L.push('','---','');
+  }
+  if(id==='position'){
+    L.push('# 企业定位','');
+    L.push('> 这是给 AI 的过滤器：这句话该不该说、这个客户该不该接。','');
+    m.fields.forEach(f=>L.push('- **'+f[1]+'**：'+V('position',null,f[0])));
+    L.push('','---','');
+  }
+  if(id==='custom'){
+    L.push('# 定制规则','');
+    L.push('> 「明确不接」必须写。AI 不知道你不做什么，就会替你答应下来。','');
+    m.fields.forEach(f=>L.push('- **'+f[1]+'**：'+V('custom',null,f[0])));
+    L.push('','---','');
+  }
+  if(id==='logistics'){
+    L.push('# 物流规则','');
+    L.push('> 给区间不给单点：答「18–22 天，旺季 +10 天」比答「20 天」安全。','');
+    m.fields.forEach(f=>L.push('- **'+f[1]+'**：'+V('logistics',null,f[0])));
+    L.push('','---','');
+  }
+  if(id==='aftersale'){
+    L.push('# 售后规则','');
+    L.push('> 先划承诺范围，再谈服务态度。红线部分 AI 必须原样遵守。','');
+    m.fields.forEach(f=>L.push('- **'+f[1]+'**：'+V('aftersale',null,f[0])));
+    L.push('','---','');
+  }
+  if(id==='sop'){
+    L.push('# 业务 SOP','');
+    L.push('> 前三步可以交给 AI，第四步（核对发出）永远是人。','');
+    MODULES.find(x=>x.id==='sop').sop.forEach((row,i)=>{
+      L.push('## '+(i+1)+'. '+row[0]);
+      L.push('- **触发条件**：'+SV(i,0));
+      L.push('- **步骤**：'+SV(i,1));
+      L.push('- **时效**：'+SV(i,2));
+      L.push('- **谁放行**：'+SV(i,3));
+      L.push('');
+    });
+    L.push('---','');
+  }
+  if(id==='skuP'){
+    L.push('# 产品主数据表','');
+    L.push('> 一张表喂出五种输出：详情页文案、报价单、RFQ 回复、EDM 选品、客户问答复用。','');
+    L.push('| # | '+SKU_FIELDS.map(f=>f[1]).join(' | ')+' |');
+    L.push('|'+Array(SKU_FIELDS.length+1).fill('---').join('|')+'|');
+    state.sku.forEach((s,i)=>{
+      L.push('| '+(i+1)+' | '+SKU_FIELDS.map(f=>((s[f[0]]||'').trim()||'待补').replace(/\|/g,'/')).join(' | ')+' |');
+    });
+    L.push('','---','');
+  }
+  if(id==='qa'){
+    L.push('# 五问验收记录','');
+    L.push('> 五题全对，且能指到出处，才算知识库建完。答对但说不出出处 = 蒙对，不算过。','');
+    QA.forEach((q,i)=>{
+      const st = state.qa[i][2]==='pass'?'✅ 答对':state.qa[i][2]==='fail'?'❌ 答错':'⬜ 待验';
+      L.push('- **Q'+(i+1)+'** '+q[0]+'　'+st+(state.qa[i][0]?'　出处：'+state.qa[i][0]:''));
+    });
+    L.push('','---','');
+  }
+  return L.join('\n');
+}
+
+function fullMd(){
+  const L=[];
+  L.push('# 企业知识库｜第一堂 AI 基建 · 学员作业','');
+  L.push('生成时间：'+new Date().toLocaleString('zh-CN'));
+  L.push('');
+  L.push('## 目录结构（建议按此建库）','');
+  L.push('```');
+  L.push('01_公司资料/　公司资料.md');
+  L.push('02_产品资料/　产品主数据.md');
+  L.push('03_规则/　　　企业定位.md · 定制规则.md · 物流规则.md · 售后规则.md');
+  L.push('04_SOP/　　　 业务SOP.md');
+  L.push('05_案例/　　　（课堂外补：成交案例 / 失败案例）');
+  L.push('```','');
+  ['company','skuP','position','custom','logistics','aftersale','sop','qa'].forEach(id=>L.push(moduleMd(id)));
+  L.push('');
+  L.push('> 说明：标「待补」的字段，请在一周内补齐后重新上传。缺资料的地方，AI 会替客户猜一个答案。');
+  return L.join('\n');
+}
+
+function download(name, text, mime){
+  const blob = new Blob(['\ufeff'+text], {type:(mime||'text/plain')+';charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();}, 1200);
+}
+
+function copyText(text){
+  if(navigator.clipboard && window.isSecureContext){
+    return navigator.clipboard.writeText(text);
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); }catch(e){}
+  ta.remove();
+  return Promise.resolve();
+}
+
+function copyModule(id, btn){
+  const txt = id==='qa' ? moduleMd('qa') : moduleMd(id);
+  copyText(txt).then(()=>{
+    const old = btn.textContent;
+    btn.textContent = '已复制 ✓';
+    btn.style.borderColor = '#BBE0CB';
+    btn.style.color = '#2F7D5B';
+    setTimeout(()=>{ btn.textContent = old; btn.style.borderColor=''; btn.style.color=''; }, 1600);
+  });
+}
+
+/* ================= 顶栏动作 ================= */
+document.getElementById('btnMd').onclick = ()=>{
+  download('企业知识库_第一堂作业.md', fullMd(), 'text/markdown');
+};
+document.getElementById('btnJson').onclick = ()=>{
+  download('工具卡备份_'+new Date().toISOString().slice(0,10)+'.json',
+    JSON.stringify(state,null,2), 'application/json');
+};
+document.getElementById('btnPrint').onclick = ()=> window.print();
+document.getElementById('btnClear').onclick = ()=>{
+  if(!confirm('清空所有已填内容？不可撤销。建议先点「备份 .json」。')) return;
+  if(!confirm('再确认一次：真的清空全部 8 个模块？')) return;
+  state = blank();
+  try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){}
+  render();
+  window.scrollTo({top:0});
+  document.getElementById('saveState').textContent = '已清空';
+};
+
+/* 导入：隐藏 input */
+const imp = document.createElement('input');
+imp.type='file'; imp.accept='.json'; imp.style.display='none';
+document.body.appendChild(imp);
+imp.onchange = ()=>{
+  const f = imp.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = ()=>{
+    try{
+      const d = JSON.parse(r.result);
+      if(!confirm('导入会覆盖当前所有内容，继续？')) return;
+      state = d; save(); render();
+    }catch(e){ alert('文件解析失败，请确认是本工具导出的 .json'); }
+  };
+  r.readAsText(f,'utf-8');
+  imp.value='';
+};
+document.addEventListener('keydown', e=>{
+  if(e.altKey && e.key==='i'){ imp.click(); }
+});
+
+/* 启动 */
+render();
+</script>
+</body>
+</html>

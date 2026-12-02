@@ -15,6 +15,9 @@ export default function NavBar() {
 
   const navLinks = [
     { href: '/skills', label: t('nav.skills'), blue: false },
+    // AI FDE 放在第 2 位：它承接「学完课不会做」的人，仅次于技能广场这个主入口。
+    // isNew 只是视觉抓手，不参与排序逻辑；下线时删掉该字段即可。
+    { href: '/ai-fde', label: t('nav.aiFde'), blue: false, isNew: true },
     { href: '/leaderboard', label: t('nav.leaderboard'), blue: false },
     { href: '/plugins', label: t('nav.plugins'), blue: false },
     { href: '/help', label: t('nav.help'), blue: false },
@@ -48,7 +51,12 @@ export default function NavBar() {
           </div>
         </form>
         {navLinks.map((link) => (
-          <Link key={link.href} href={link.href} className={`text-sm font-medium ${link.blue ? 'text-brand-600 hover:text-brand-800' : 'hover:text-brand-500'}`}>{link.label}</Link>
+          <Link key={link.href} href={link.href} className={`relative text-sm font-medium ${link.blue ? 'text-brand-600 hover:text-brand-800' : 'hover:text-brand-500'}`}>
+            {link.label}
+            {(link as any).isNew && (
+              <span className="absolute -top-2 -right-4 px-1 py-px rounded text-[9px] font-bold leading-none bg-accent-500 text-white">NEW</span>
+            )}
+          </Link>
         ))}
         <div className="flex items-center gap-1 text-sm text-neutral-600 cursor-pointer hover:text-neutral-900" onClick={toggleLang}>
           <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>

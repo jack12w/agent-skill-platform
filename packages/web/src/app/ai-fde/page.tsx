@@ -1,0 +1,819 @@
+'use client';
+
+import { useState } from 'react';
+import Link from 'next/link';
+
+/**
+ * AI FDE 落地页。
+ *
+ * 页面结构是一条漏斗，不是两个并列板块：
+ *   S1 双轨分流（免费学 / 付费做）→ S2 四堂工具卡 → S2.5「学完还是不行」的付费出口
+ *   → S3 FDE 派驻交付（诊断门票 + L1/L2/L3 + 交付机制 + 案例 + FAQ + 预约表单）
+ *   → S4 自己学 vs 找人做 对照表
+ *
+ * 口径约束（2026-12-02 定）：
+ *   1) 页面不出现任何第三方服务方名称与资质（服务方信息一律不上页面）。
+ *   2) 不接线上支付：诊断与年包都走「预约 → 人工报价 → 合同收款」，
+ *      不写 orders、不碰 0047 团队订阅门禁。
+ *   3) 第 2–4 堂工具卡未产出 → 显示「内容准备中 + 开课提醒我」，不挂灰色「即将开放」。
+ *   4) 付款节奏对外只说三个里程碑：签约 50% / 测试完 30% / 正式运行 20%。
+ */
+
+const CHIP = 'inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium';
+
+const COURSES = [
+  {
+    no: '01',
+    label: '第一堂 · AI 基建',
+    title: '先把 AI 的地基打好',
+    items: ['企业知识库', '公司资料', '产品资料', '企业定位', '定制规则', '物流规则', '售后规则', '业务 SOP'],
+    output: '8 张基础表全部填满',
+    live: true,
+  },
+  {
+    no: '02',
+    label: '第二堂 · AI 获客',
+    title: '让询盘自己找上来',
+    items: ['RFQ', 'EDM', '全站推', '社媒'],
+    output: '四条获客渠道的动作清单',
+    live: false,
+  },
+  {
+    no: '03',
+    label: '第三堂 · AI 转化',
+    title: '把询盘变成订单',
+    items: ['客户背调', '回复策略', 'PI 报价'],
+    output: '分层话术库 + 报价规则',
+    live: false,
+  },
+  {
+    no: '04',
+    label: '第四堂 · AI 综合',
+    title: '看得懂自己的生意',
+    items: ['访客分析', '转化漏斗', '自我诊断', '客户分层'],
+    output: '经营看板 + 诊断结论',
+    live: false,
+  },
+];
+
+const STAGES = [
+  ['启动', '项目章程 / 范围 / 责任矩阵', '指定项目与业务负责人', '启动确认'],
+  ['对齐', '需求清单 / 业务访谈 / 样本规则', '提供资料、权限与验收标准', '需求确认'],
+  ['配置', '配置文档 / Skill 设计卡 / 知识库说明', '参与共创与规则确认', 'Demo 可跑'],
+  ['验证', '测试记录 / 问题清单 / UAT 记录', '真实样本回测与反馈', '验收确认'],
+  ['运营', '操作手册 / 培训记录 / 复盘报告', '使用、反馈、更新业务规则', '复盘闭环'],
+];
+
+const PRICE_ITEMS = [
+  ['智能体 · 库内启用', '¥1,080 / 个'],
+  ['智能体 · 深度定制', '¥1,800 起 / 个'],
+  ['Skill · 含装调验', '¥1,200 / 项'],
+  ['系统接口对接', '¥1,980 起 / 个'],
+  ['企业知识库搭建', '¥3,980 起 / 套'],
+  ['上门装调验', '¥2,680 / 次'],
+  ['共创工作坊（半天）', '¥3,680 / 次'],
+  ['驻场工程师', '¥12,800 起 / 月'],
+];
+
+const CASES = [
+  ['食品粮油 · 年营收 3 个亿', '商城与线下餐饮系统 AI 转型升级，服务国企客户数从 2 上升至 6 个', '交付期 8 周 · L3 定制'],
+  ['食品包装 · 成熟业务团队', '公海盘活与持续跟进提醒，回复时长 25 小时 → 30 分钟', '交付期 4 周 · L2 陪跑'],
+  ['成人用品 · 老板亲自操盘', '把多渠道客户接待与识别交给 AI，业务有更多时间服务客户', '交付期 4 周 · L2 陪跑'],
+];
+
+const FAQS = [
+  {
+    q: '我怎么知道你不是卖完就走？',
+    a: '按里程碑付款：签约后 50%，测试完 30%，正式运行 20%。钱跟着节点走，没跑到节点，后面的钱你不用付。',
+    milestones: ['签约 50%', '测试完 30%', '正式运行 20%'],
+  },
+  { q: '诊断费真的能全抵？', a: '能。签约任一档年包，¥1,980 全额抵扣。不签约，诊断产出物（场景清单 + 方案设计）也归你，我们不留底牌。' },
+  { q: '一定要用 Accio Work 吗？', a: '不。工具按你现有栈选，Accio Work 是我们验证过跑得通的一套底座。工具换，方法不换。' },
+  { q: '我的店铺数据安全吗？', a: '只在你授权的账号内操作，签保密协议；交付结束随时收回权限，所有资产存在你的企业空间。' },
+  { q: '我需要投入多少时间？', a: '诊断 3–4 小时（需业务负责人到场）。L2 档全年约 25 次到场与共创，其余时间你的团队正常干活。' },
+  { q: '和代运营、和课程有什么区别？', a: '代运营替你干，干完你什么也没留下；课程给你认知，落地还得自己摸。我们交付的是能自转的系统 + 会用的人，走了你自己能跑。' },
+];
+
+const COMPARE = [
+  ['交付对象', '方法与工具卡', '可运行的业务系统'],
+  ['落地主体', '你自己摸索', '工程师与你团队共同装机'],
+  ['业务适配', '通用模板', '按你的渠道与报价规则定制'],
+  ['验收标准', '四堂课学完', '里程碑 + UAT 逐项打勾'],
+  ['资产归属', '你自己填的卡', '知识库 / 智能体 / SOP 归企业'],
+  ['花钱', '0 元', '¥1,980 诊断起 · 签约可抵'],
+];
+
+type FormState = {
+  name: string;
+  contact: string;
+  company: string;
+  teamSize: string;
+  tier: string;
+  pain: string;
+};
+
+const EMPTY_FORM: FormState = { name: '', contact: '', company: '', teamSize: '', tier: '', pain: '' };
+
+/**
+ * 表单字段容器：可见 label + htmlFor 绑定。
+ *
+ * 不用 placeholder 顶替 label —— 一输入就消失，读屏软件念「编辑框，空白」，
+ * 浏览器自动填充也认不出字段。label 必须真实存在且可见。
+ */
+function Field({
+  id,
+  label,
+  hint,
+  required,
+  span,
+  children,
+}: {
+  id: string;
+  label: string;
+  hint?: string;
+  required?: boolean;
+  span?: boolean;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`flex flex-col gap-1 ${span ? 'sm:col-span-2' : ''}`}>
+      <label htmlFor={id} className="text-[11.5px] font-medium text-neutral-600">
+        {label}
+        {required && <span className="text-red-500 ml-0.5" aria-hidden="true">*</span>}
+        {hint && <span className="text-neutral-400 font-normal ml-1">{hint}</span>}
+      </label>
+      {children}
+    </div>
+  );
+}
+
+export default function AiFdePage() {
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [sending, setSending] = useState(false);
+  const [done, setDone] = useState(false);
+  const [error, setError] = useState('');
+  const [errField, setErrField] = useState<'' | 'name' | 'contact'>('');
+
+  const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
+    const v = e.target.value;
+    setForm((p) => ({ ...p, [k]: v }));
+    // 用户开始改这个字段就解除它的错误态，否则红框会一直挂着
+    if (k === errField) { setErrField(''); setError(''); }
+  };
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setErrField('');
+    if (!form.name.trim()) { setErrField('name'); return setError('请填写称呼'); }
+    if (!form.contact.trim()) { setErrField('contact'); return setError('请填写微信或手机号'); }
+
+    setSending(true);
+    try {
+      let token: string | null = null;
+      try { token = localStorage.getItem('token'); } catch { /* 无痕模式 */ }
+
+      const res = await fetch('/api/fde/leads', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          name: form.name,
+          contact: form.contact,
+          company: form.company,
+          teamSize: form.teamSize,
+          tier: form.tier || 'unknown',
+          painPoints: form.pain,
+          source: 'ai-fde',
+        }),
+      });
+
+      if (!res.ok) {
+        // 400 是后端字段校验（称呼/联系方式），把后端文案直接给用户看。
+        // Nest 的 message 可能是字符串也可能是数组，统一归一化，别把 [object Object] 甩给用户。
+        const body = await res.json().catch(() => null);
+        const m = body?.message;
+        const text = Array.isArray(m) ? m.join('；') : typeof m === 'string' ? m : '';
+        throw new Error(text || '提交失败，请稍后重试或直接加微信');
+      }
+      setDone(true);
+      setForm(EMPTY_FORM);
+    } catch (err: any) {
+      setError(err?.message || '网络异常，请稍后重试');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="bg-white">
+      {/* ═══════════ S1 HERO ═══════════ */}
+      <section className="relative overflow-hidden bg-gradient-to-b from-brand-50 to-white px-4 md:px-6 pt-12 md:pt-14 pb-10 md:pb-12">
+        <div className="absolute -top-24 right-0 w-[420px] h-[420px] rounded-full bg-brand-200/40 blur-3xl pointer-events-none" />
+        <div className="absolute -top-10 left-1/3 w-[300px] h-[300px] rounded-full bg-accent-200/30 blur-3xl pointer-events-none" />
+
+        <div className="relative max-w-[1080px] mx-auto">
+          <div className="flex items-center gap-2 mb-4 flex-wrap">
+            <span className={`${CHIP} bg-brand-100 text-brand-700`}>Accio Work 四堂课 · 学员工具卡</span>
+            <span className="text-xs text-neutral-500">14 年国际站操盘 · 只做能验收的交付</span>
+          </div>
+
+          <h1 className="text-[30px] md:text-[44px] font-bold leading-[1.15] tracking-tight max-w-[780px]">
+            把 AI 变成你外贸团队里
+            <br className="hidden md:block" />
+            <span className="bg-gradient-to-r from-brand-600 to-accent-500 bg-clip-text text-transparent">真正干活的那个人</span>
+          </h1>
+          <p className="text-sm md:text-[15px] text-neutral-600 mt-4 max-w-[640px] leading-relaxed">
+            课上先跟着填第一张卡——企业知识库、产品资料、报价与物流规则，8 张表填完就是你自己的。
+            <br className="hidden md:block" />
+            真到自己跑不动那一步，下半页有工程师进场替你搭。
+          </p>
+
+          <div className="grid md:grid-cols-2 gap-4 mt-8 md:mt-9 max-w-[980px]">
+            {/* 左：免费 */}
+            <div className="rounded-2xl bg-white border border-accent-200 p-5 md:p-6 shadow-sm hover:shadow-md transition-shadow flex flex-col">
+              <div className="flex items-center justify-between mb-3 gap-2">
+                <span className={`${CHIP} bg-accent-50 text-accent-700 border border-accent-200`}>FREE · 自己动手</span>
+                <span className="text-[11px] text-neutral-400 shrink-0">4 堂课 · 附工具卡</span>
+              </div>
+              <h2 className="text-[19px] font-bold">AI 学员工具卡</h2>
+              <p className="text-[13px] text-neutral-600 mt-2 leading-relaxed flex-1">
+                四堂课打通 AI 基建、获客、转化、经营复盘。每堂课配一张能直接填的在线工具卡——填完就是你自己企业的知识库和 SOP。
+              </p>
+              <div className="flex items-center gap-2.5 mt-4 text-xs text-neutral-500 flex-wrap">
+                <span>4 堂课</span><span className="w-1 h-1 rounded-full bg-neutral-300" />
+                <span>在线工具卡可保存</span><span className="w-1 h-1 rounded-full bg-neutral-300" />
+                <span>登录免费</span>
+              </div>
+              <Link
+                href="/ai-fde/course/1"
+                className="mt-5 w-full h-11 rounded-xl bg-accent-600 text-white text-sm font-semibold hover:bg-accent-700 transition-colors flex items-center justify-center"
+              >
+                从第一堂 AI 基建开始
+              </Link>
+            </div>
+
+            {/* 右：付费 */}
+            <div className="relative rounded-2xl bg-gradient-to-br from-brand-700 via-brand-600 to-brand-800 p-5 md:p-6 shadow-lg overflow-hidden flex flex-col">
+              <div className="absolute -right-8 -top-8 w-32 h-32 rounded-full bg-white/10 pointer-events-none" />
+              <div className="relative flex items-center justify-between mb-3 gap-2">
+                <span className={`${CHIP} bg-white/15 text-white/90 border border-white/25`}>PAID · 我只要结果</span>
+                <span className="text-[11px] text-white/60 shrink-0">每月只接 3 家</span>
+              </div>
+              <h2 className="relative text-[19px] font-bold text-white">FDE 派驻交付</h2>
+              <p className="text-[13px] text-white/75 mt-2 leading-relaxed flex-1">
+                从诊断到 Agent 上线，工程师进驻你的业务里干活。交付的不是课程，是能跑的工作流、能看的看板，和一套团队接得住的 SOP。
+              </p>
+              <div className="relative flex items-center gap-2.5 mt-4 text-xs text-white/70 flex-wrap">
+                <span>诊断 ¥1,980</span><span className="w-1 h-1 rounded-full bg-white/40" />
+                <span>签约全额抵扣</span><span className="w-1 h-1 rounded-full bg-white/40" />
+                <span>10 天–12 周</span>
+              </div>
+              <a
+                href="#fde-contact"
+                className="relative mt-5 w-full h-11 rounded-xl bg-white text-brand-700 text-sm font-bold hover:bg-brand-50 transition-colors flex items-center justify-center"
+              >
+                预约 3 小时现场诊断
+              </a>
+              <div className="relative text-center text-[11px] text-white/50 mt-2">不签约也把产出物留给你</div>
+            </div>
+          </div>
+
+          <div className="mt-5 flex items-center gap-2 text-xs text-neutral-500 flex-wrap">
+            <span>课上先把卡填了，免费的。</span>
+            <a href="#compare" className="text-brand-700 font-medium border-b border-brand-300">真要人替你搭，再看这两条路的差别 →</a>
+          </div>
+        </div>
+      </section>
+
+      {/* ═══════════ S2 四堂课 ═══════════ */}
+      <section className="px-4 md:px-6 py-12 md:py-14 bg-white border-t border-neutral-100">
+        <div className="max-w-[1080px] mx-auto">
+          <div className="flex items-end justify-between flex-wrap gap-4 mb-8">
+            <div>
+              <div className="flex items-center gap-2 mb-2">
+                <span className="w-5 h-5 rounded bg-accent-100 text-accent-700 text-[10px] font-bold flex items-center justify-center">S2</span>
+                <span className="text-[11px] font-bold tracking-wider text-accent-700">免费 · 登录即可学</span>
+              </div>
+              <h2 className="text-2xl md:text-[28px] font-bold tracking-tight">AI 学员工具卡</h2>
+              <p className="text-sm text-neutral-600 mt-2 max-w-[620px] leading-relaxed">
+                每堂课一个主题、一张在线工具卡。卡里填的东西会存下来，第四堂填完，你的企业知识库、获客清单、转化话术、经营看板就都有了。
+              </p>
+            </div>
+            <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 min-w-[190px]">
+              <div className="flex items-center justify-between text-[11px] text-neutral-500 mb-1.5">
+                <span>已上线课程</span><span className="font-semibold text-neutral-800">1 / 4</span>
+              </div>
+              <div className="h-1.5 rounded-full bg-neutral-200 overflow-hidden">
+                <div className="h-full w-1/4 bg-accent-500 rounded-full" />
+              </div>
+              <div className="text-[11px] text-brand-700 mt-2 font-medium">第 2–4 堂内容准备中</div>
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {COURSES.map((c) => (
+              <div
+                key={c.no}
+                className={`relative rounded-2xl p-5 flex flex-col transition-all ${
+                  c.live
+                    ? 'border-2 border-accent-300 bg-white hover:shadow-md'
+                    : 'border border-neutral-200 bg-white'
+                }`}
+              >
+                {c.live && (
+                  <div className={`absolute -top-2.5 left-4 ${CHIP} bg-accent-600 text-white`}>工具卡已上线</div>
+                )}
+                <div className="flex items-start justify-between mb-3 mt-1">
+                  <span className={`text-2xl font-bold leading-none ${c.live ? 'text-accent-200' : 'text-neutral-200'}`}>{c.no}</span>
+                  <span className={`${CHIP} ${c.live ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-neutral-100 text-neutral-500'}`}>
+                    {c.live ? '可开始' : '内容准备中'}
+                  </span>
+                </div>
+                <div className="text-[10px] font-bold text-accent-700 tracking-wider mb-1">{c.label}</div>
+                <h3 className="text-[15px] font-bold leading-snug">{c.title}</h3>
+                <div className="mt-2.5 flex flex-wrap gap-1">
+                  {c.items.map((i) => (
+                    <span key={i} className={`${CHIP} bg-neutral-100 text-neutral-600`}>{i}</span>
+                  ))}
+                </div>
+                <div className="mt-3 pt-3 border-t border-dashed border-neutral-200 flex-1">
+                  <div className="text-[11px] text-neutral-500">
+                    产出 · <span className="text-neutral-800 font-medium">{c.output}</span>
+                  </div>
+                </div>
+                {c.live ? (
+                  <Link
+                    href="/ai-fde/course/1"
+                    className="mt-3 h-9 rounded-lg bg-accent-600 text-white text-[12.5px] font-semibold hover:bg-accent-700 flex items-center justify-center"
+                  >
+                    打开工具卡 →
+                  </Link>
+                ) : (
+                  <a
+                    href="#fde-contact"
+                    onClick={() =>
+                      setForm((p) => ({ ...p, pain: p.pain || `【开课提醒】第 ${c.no === '02' ? '二' : c.no === '03' ? '三' : '四'}堂开课时通知我` }))
+                    }
+                    className="mt-3 h-9 rounded-lg border border-neutral-200 text-neutral-500 text-[12.5px] font-medium hover:border-accent-300 hover:text-accent-700 flex items-center justify-center"
+                  >
+                    开课提醒我
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {/* 卡住的付费出口：全页转化率最高的位置 */}
+          <div className="mt-6 rounded-2xl border border-brand-200 bg-gradient-to-r from-brand-50 to-accent-50/60 px-5 md:px-6 py-5 flex items-center justify-between flex-wrap gap-4">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-lg bg-white border border-brand-200 flex items-center justify-center text-brand-600 text-lg shrink-0">?</div>
+              <div>
+                <div className="text-sm font-bold">四堂课都学完，数据还是没起来？</div>
+                <div className="text-[12.5px] text-neutral-600 mt-1">
+                  多半不是工具问题——是场景选错了，或者没人天天跑。让工程师看一眼你的店，3 小时能说清卡在哪。
+                </div>
+              </div>
+            </div>
+            <a
+              href="#fde-contact"
+              className="shrink-0 h-10 px-5 rounded-xl bg-brand-600 text-white text-[13px] font-semibold hover:bg-brand-700 flex items-center"
+            >
+              预约诊断 →
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* ═══════════ S3 FDE ═══════════ */}
+      <section className="bg-gradient-to-b from-brand-900 via-brand-900 to-neutral-900 px-4 md:px-6 py-14 md:py-16 text-white">
+        <div className="max-w-[1080px] mx-auto">
+          <div className="flex items-center gap-2 mb-3">
+            <span className="w-5 h-5 rounded bg-white/15 text-white text-[10px] font-bold flex items-center justify-center">S3</span>
+            <span className="text-[11px] font-bold tracking-wider text-brand-200">付费 · 派驻交付</span>
+          </div>
+          <h2 className="text-2xl md:text-[30px] font-bold tracking-tight">FDE 派驻服务</h2>
+          <p className="text-sm text-white/70 mt-3 max-w-[680px] leading-relaxed">
+            <b className="text-white">FDE = Forward Deployed Engineer</b>，前置部署工程师——进驻你的业务里、对交付结果负责的人。
+            卖的不是账号、不是课程、也不是代运营，是<b className="text-white">能跑起来的 AI 工作流和增长结果</b>。
+          </p>
+
+          {/* 我们不接这样的单 */}
+          <div className="mt-8 grid sm:grid-cols-3 gap-3 max-w-[880px]">
+            {['只想买个账号，不投入团队和流程的', '还没形成稳定产品、报价与交付能力的', '不想改经营方式，只要业绩承诺的'].map((x) => (
+              <div key={x} className="rounded-xl bg-white/[0.06] border border-white/10 px-4 py-3.5">
+                <div className="text-[11px] text-white/40 mb-1">我们不接</div>
+                <div className="text-[12.5px] font-medium leading-snug">{x}</div>
+              </div>
+            ))}
+          </div>
+          <p className="text-xs text-white/40 mt-3">选择服务对象，本身就是我们对交付质量的承诺。</p>
+
+          {/* 门票：诊断 */}
+          <div className="mt-12 rounded-2xl bg-gradient-to-r from-accent-500/15 to-brand-500/10 border border-accent-400/40 p-5 md:p-6 relative overflow-hidden">
+            <div className="absolute right-0 top-0 bottom-0 w-1/3 bg-gradient-to-l from-accent-400/10 to-transparent pointer-events-none" />
+            <div className="relative flex flex-col md:flex-row md:items-center gap-6">
+              <div className="flex-1">
+                <div className={`${CHIP} bg-accent-400 text-neutral-900 mb-2`}>第一步 · 所有人都从这开始</div>
+                <h3 className="text-xl font-bold">FDE 现场诊断 · 3–4 小时</h3>
+                <p className="text-[13px] text-white/70 mt-2 leading-relaxed max-w-[560px]">
+                  一个工程师坐在你公司里，带一个业务负责人和一个执行人，当场把 1 个智能体 + 3 项 Skill 配出来跑通。
+                  结束时你拿到：哪三个场景先做、每个场景交付什么、怎么验收、多久上线。
+                </p>
+                <div className="flex items-center gap-4 mt-4 text-xs text-white/60 flex-wrap">
+                  <span className="flex items-center gap-1.5"><span className="text-accent-400">✓</span>签约后诊断费<b className="text-white"> 100% 抵扣</b></span>
+                  <span className="flex items-center gap-1.5"><span className="text-accent-400">✓</span>不签约，产出物归你</span>
+                </div>
+              </div>
+              <div className="shrink-0 text-center md:text-right">
+                <div className="flex items-baseline gap-2 md:justify-end">
+                  <span className="text-[32px] font-bold">¥1,980</span>
+                  <span className="text-[13px] text-white/40 line-through">¥2,820</span>
+                </div>
+                <div className="text-[11px] text-white/45 mt-1">补贴价 · 4 个前提条件</div>
+                <a
+                  href="#fde-contact"
+                  className="mt-3 h-11 px-6 rounded-xl bg-accent-400 text-neutral-900 text-[13.5px] font-bold hover:bg-accent-300 inline-flex items-center"
+                >
+                  预约诊断
+                </a>
+              </div>
+            </div>
+          </div>
+
+          {/* 三档 */}
+          <div className="mt-10">
+            <div className="flex items-end justify-between flex-wrap gap-3 mb-5">
+              <div>
+                <h3 className="text-lg font-bold">三档年包 · 把同一套方法装进不同规模的团队</h3>
+                <p className="text-[12.5px] text-white/50 mt-1.5">每一行都是能在验收单上打勾的东西。单点累加价 = 按价目表逐项购买的总价。</p>
+              </div>
+              <div className="text-[11px] text-white/40">不含 AWB 官方授权年费与差旅</div>
+            </div>
+
+            <div className="grid md:grid-cols-3 gap-4">
+              {/* L1 */}
+              <div className="rounded-2xl bg-white/[0.07] border border-white/10 p-5 md:p-6 flex flex-col">
+                <div className="text-[11px] font-bold tracking-wider text-white/50">L1 · 快配 · 1–5 人</div>
+                <h4 className="text-lg font-bold mt-2">先把一个场景跑通</h4>
+                <div className="mt-3 flex items-baseline gap-2">
+                  <span className="text-3xl font-bold">¥10,800</span>
+                  <span className="text-xs text-white/50">/ 年</span>
+                </div>
+                <div className="mt-1.5 text-[11px] text-white/40">单点累加 ¥21,200 · <span className="text-accent-400 font-semibold">约 5 折</span></div>
+                <ul className="mt-4 space-y-2 text-[12.5px] text-white/75 flex-1">
+                  {[
+                    <>上门装调验 <b className="text-white">3 次</b>（装 / 调 / 验分段做）</>,
+                    <>共创工作坊 1 次 · 半天现场出成果</>,
+                    <>方案设计 1 份：场景清单 + 流程图</>,
+                    <>1v1 专项培训 1 次 + 线下沙龙 2 场</>,
+                    <>阶段复盘 2 次 + 专属服务群 1 年</>,
+                  ].map((li, i) => (
+                    <li key={i} className="flex gap-2"><span className="text-accent-400 shrink-0">✓</span><span>{li}</span></li>
+                  ))}
+                </ul>
+                <div className="mt-3 pt-3 border-t border-white/10 text-[11px] text-white/45">交付 10–15 天 · 验收 4 个场景跑通 + 定时任务</div>
+                <a href="#fde-contact" className="mt-4 h-10 rounded-xl border border-white/25 text-[13px] font-semibold hover:bg-white/10 flex items-center justify-center">选这档</a>
+              </div>
+
+              {/* L2 推荐 */}
+              <div className="relative rounded-2xl bg-white p-5 md:p-6 text-neutral-900 shadow-2xl flex flex-col ring-2 ring-accent-400">
+                <div className={`absolute -top-3 left-1/2 -translate-x-1/2 ${CHIP} bg-accent-400 text-neutral-900 whitespace-nowrap px-3 py-1`}>主力推荐 · 5–15 人</div>
+                <div className="text-[11px] font-bold tracking-wider text-brand-600">L2 · 标准</div>
+                <h4 className="text-lg font-bold mt-2">把销冠打法复制给全团队</h4>
+                <div className="mt-3 flex items-baseline gap-2">
+                  <span className="text-3xl font-bold">¥21,800</span>
+                  <span className="text-xs text-neutral-500">/ 年</span>
+                </div>
+                <div className="mt-1.5 text-[11px] text-neutral-500">单点累加 <span className="line-through">¥53,600</span> · <span className="text-brand-600 font-semibold">约 4 折</span></div>
+                <ul className="mt-4 space-y-2 text-[12.5px] text-neutral-700 flex-1">
+                  {[
+                    <>上门装调验 <b className="text-neutral-900">6 次</b>（按月排期，一次进场解决一批人）</>,
+                    <>共创工作坊 4 次 + 方案设计 4 份</>,
+                    <>三方系统对接 1 个（CRM 或 ERP，只读优先）</>,
+                    <>1v1 专项培训 3 次（按岗位分开讲）</>,
+                    <>线下沙龙 4 场 + 月度经营看板 + 复盘 4 次</>,
+                  ].map((li, i) => (
+                    <li key={i} className="flex gap-2"><span className="text-brand-600 shrink-0">✓</span><span>{li}</span></li>
+                  ))}
+                </ul>
+                <div className="mt-3 pt-3 border-t border-neutral-200 text-[11px] text-neutral-500">交付 18–25 天 · 验收 3 个场景定时运行 + 4 份方案逐项确认</div>
+                <a href="#fde-contact" className="mt-4 h-10 rounded-xl bg-brand-600 text-white text-[13px] font-bold hover:bg-brand-700 flex items-center justify-center">选这档</a>
+              </div>
+
+              {/* L3 */}
+              <div className="rounded-2xl bg-white/[0.07] border border-white/10 p-5 md:p-6 flex flex-col">
+                <div className="text-[11px] font-bold tracking-wider text-white/50">L3 · 定制 · 集团 / 多业务线</div>
+                <h4 className="text-lg font-bold mt-2">可解释的区间价，不是面议</h4>
+                <div className="mt-3 flex items-baseline gap-2">
+                  <span className="text-[26px] font-bold">¥38,000 起</span>
+                </div>
+                <div className="mt-1.5 text-[11px] text-white/40">52k / 78k / 120k 四档区间</div>
+                <ul className="mt-4 space-y-2 text-[12.5px] text-white/75 flex-1">
+                  {[
+                    '单场景 ¥38,000 起 · 单一入口、低复杂度规则',
+                    '单场景增强 ¥52,000 起 · 含知识库沉淀与回测',
+                    '多系统协同 ¥78,000 起 · 含权限治理与 UAT',
+                    '集团方案 ¥120,000 起 · 含系统互联 + 驻场运维',
+                  ].map((li) => (
+                    <li key={li} className="flex gap-2"><span className="text-accent-400 shrink-0">✓</span><span>{li}</span></li>
+                  ))}
+                </ul>
+                <div className="mt-3 pt-3 border-t border-white/10 text-[11px] text-white/45">交付 6–12 周 · 验收 按项目章程逐项</div>
+                <a href="#fde-contact" className="mt-4 h-10 rounded-xl border border-white/25 text-[13px] font-semibold hover:bg-white/10 flex items-center justify-center">先聊需求</a>
+              </div>
+            </div>
+
+            {/* 单点价目 */}
+            <div className="mt-4 rounded-xl bg-white/[0.04] border border-white/10 px-5 py-4">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="text-xs text-white/60">每一项也都能单独买、单独验收：</div>
+                <div className="text-[11px] text-white/35">单次采购满 5 项 9 折 · 加急 +20% · 差旅实报</div>
+              </div>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-2 mt-3 text-[11.5px] text-white/55">
+                {PRICE_ITEMS.map(([k, v]) => (
+                  <div key={k} className="flex justify-between gap-2"><span>{k}</span><span className="text-white/80 shrink-0">{v}</span></div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* 交付机制 */}
+          <div className="mt-14">
+            <h3 className="text-base font-bold mb-1">交付机制 · 五个阶段，每个阶段都有确认</h3>
+            <p className="text-[12.5px] text-white/50 mb-5">周期按场景数量、资料质量与配合度确认；范围变化走变更确认。</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-[11.5px] min-w-[720px]">
+                <thead className="text-white/40 border-b border-white/10">
+                  <tr>
+                    <th className="text-left py-2.5 pr-4 font-medium w-[12%]">阶段</th>
+                    <th className="text-left py-2.5 pr-4 font-medium w-[30%]">我们交付</th>
+                    <th className="text-left py-2.5 pr-4 font-medium w-[30%]">你参与</th>
+                    <th className="text-left py-2.5 font-medium w-[18%]">阶段确认</th>
+                  </tr>
+                </thead>
+                <tbody className="text-white/70 divide-y divide-white/[0.07]">
+                  {STAGES.map(([s, a, b, c]) => (
+                    <tr key={s}>
+                      <td className="py-3 pr-4 font-semibold text-white">{s}</td>
+                      <td className="py-3 pr-4">{a}</td>
+                      <td className="py-3 pr-4">{b}</td>
+                      <td className="py-3"><span className={`${CHIP} bg-accent-400/20 text-accent-300`}>{c}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* 付款节奏：写在这里是因为它比任何一句承诺都硬 */}
+            <div className="mt-5 rounded-xl border border-accent-400/30 bg-accent-400/[0.07] px-5 py-4">
+              <div className="flex items-center justify-between flex-wrap gap-3">
+                <div className="text-[12.5px] text-white/70">
+                  <b className="text-white">付款按里程碑走</b>，验收单打不了勾就不结下一笔。
+                </div>
+                <div className="flex items-center gap-2 text-[11.5px] flex-wrap">
+                  {['签约 50%', '测试完 30%', '正式运行 20%'].map((m, i) => (
+                    <span key={m} className="flex items-center gap-2">
+                      {i > 0 && <span className="text-white/25">→</span>}
+                      <span className="px-2 py-1 rounded bg-white/10 text-white/75">{m}</span>
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <p className="text-[11.5px] text-white/40 mt-3">
+              交付完成后，知识库、Skill、SOP、报表与方法留在你的企业空间——不在我们电脑上。
+            </p>
+          </div>
+
+          {/* 案例 */}
+          <div className="mt-14">
+            <h3 className="text-base font-bold mb-4">做过什么</h3>
+            <div className="grid md:grid-cols-3 gap-4">
+              {CASES.map(([tag, text, meta]) => (
+                <div key={tag} className="rounded-xl bg-white/[0.06] border border-white/10 p-5">
+                  <div className="text-[11px] text-white/40 mb-2">{tag}</div>
+                  <div className="text-[14.5px] font-semibold leading-relaxed">{text}</div>
+                  <div className="mt-3 pt-3 border-t border-white/10 text-[11px] text-white/50">{meta}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* FAQ */}
+          <div className="mt-14 grid md:grid-cols-2 gap-x-8 gap-y-5">
+            <div>
+              <h3 className="text-base font-bold mb-4">常见问题</h3>
+              <div className="space-y-4">
+                {FAQS.slice(0, 2).map((f) => (
+                  <div key={f.q}>
+                    <div className="text-[13px] font-semibold">{f.q}</div>
+                    <div className="text-xs text-white/55 mt-1 leading-relaxed">{f.a}</div>
+                    {f.milestones && (
+                      <div className="mt-2 flex items-center gap-1.5 text-[11px] flex-wrap">
+                        {f.milestones.map((m, i) => (
+                          <span key={m} className="flex items-center gap-1.5">
+                            {i > 0 && <span className="text-white/25">→</span>}
+                            <span className="px-1.5 py-0.5 rounded bg-white/10 text-white/70">{m}</span>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="md:pt-9 space-y-4">
+              {FAQS.slice(2).map((f) => (
+                <div key={f.q}>
+                  <div className="text-[13px] font-semibold">{f.q}</div>
+                  <div className="text-xs text-white/55 mt-1 leading-relaxed">{f.a}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 表单 */}
+          <div id="fde-contact" className="mt-14 rounded-2xl bg-white p-6 md:p-7 text-neutral-900 scroll-mt-24">
+            <div className="grid md:grid-cols-[1fr_1.1fr] gap-8 items-start">
+              <div>
+                <h3 className="text-[22px] font-bold tracking-tight">先聊，不收费</h3>
+                <p className="text-[13px] text-neutral-600 mt-2 leading-relaxed">
+                  提交后我们会先给一个 15 分钟电话初筛：你的规模、卡点、预算，够不够得上诊断的门槛。
+                  <br />
+                  够，就约 3 小时现场；不够，我们直接说，并告诉你先补什么。
+                </p>
+                <div className="mt-5 space-y-2 text-[12.5px] text-neutral-600">
+                  <div className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-accent-500" />每月只接 3 家诊断</div>
+                  <div className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-accent-500" />工作日 24 小时内回复</div>
+                  <div className="flex items-center gap-2"><span className="w-1.5 h-1.5 rounded-full bg-accent-500" />诊断需业务负责人到场，否则改期</div>
+                </div>
+              </div>
+
+              {done ? (
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-6 text-center">
+                  <div className="text-[15px] font-bold text-emerald-800">收到，我们工作日 24 小时内联系你</div>
+                  <p className="text-[12.5px] text-emerald-700 mt-2 leading-relaxed">
+                    会先给一个 15 分钟电话初筛。如果这周名额满了，我们会直接说，不占你时间。
+                  </p>
+                  <button
+                    onClick={() => { setDone(false); setForm(EMPTY_FORM); setError(''); setErrField(''); }}
+                    className="mt-4 text-[12.5px] font-medium text-emerald-800 underline"
+                  >
+                    再提交一份
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={submit} className="grid sm:grid-cols-2 gap-3" noValidate>
+                  <Field id="fde-in-name" label="称呼" required>
+                    <input
+                      id="fde-in-name"
+                      value={form.name}
+                      onChange={set('name')}
+                      maxLength={100}
+                      autoComplete="name"
+                      aria-required="true"
+                      aria-invalid={errField === 'name' || undefined}
+                      aria-describedby={errField === 'name' ? 'fde-form-error' : undefined}
+                      className={`h-10 rounded-lg border px-3 text-[13px] bg-neutral-50 focus:outline-none ${errField === 'name' ? 'border-red-400 focus:border-red-500' : 'border-neutral-200 focus:border-brand-400'}`}
+                      placeholder="王经理"
+                    />
+                  </Field>
+                  <Field id="fde-in-contact" label="联系方式" required>
+                    <input
+                      id="fde-in-contact"
+                      value={form.contact}
+                      onChange={set('contact')}
+                      maxLength={200}
+                      autoComplete="tel"
+                      inputMode="text"
+                      aria-required="true"
+                      aria-invalid={errField === 'contact' || undefined}
+                      aria-describedby={errField === 'contact' ? 'fde-form-error' : undefined}
+                      className={`h-10 rounded-lg border px-3 text-[13px] bg-neutral-50 focus:outline-none ${errField === 'contact' ? 'border-red-400 focus:border-red-500' : 'border-neutral-200 focus:border-brand-400'}`}
+                      placeholder="微信号或手机号"
+                    />
+                  </Field>
+                  <Field id="fde-in-company" label="公司 / 店铺" span>
+                    <input
+                      id="fde-in-company"
+                      value={form.company}
+                      onChange={set('company')}
+                      maxLength={200}
+                      autoComplete="organization"
+                      className="h-10 rounded-lg border border-neutral-200 px-3 text-[13px] bg-neutral-50 focus:border-brand-400 focus:outline-none"
+                      placeholder="公司名，或国际站 / 独立站链接"
+                    />
+                  </Field>
+                  <Field id="fde-in-team" label="团队规模">
+                    <select
+                      id="fde-in-team"
+                      value={form.teamSize}
+                      onChange={set('teamSize')}
+                      className="h-10 rounded-lg border border-neutral-200 px-3 text-[13px] bg-neutral-50 text-neutral-600 focus:border-brand-400 focus:outline-none"
+                    >
+                      <option value="">请选择</option>
+                      <option value="1-5">1–5 人</option>
+                      <option value="5-15">5–15 人</option>
+                      <option value="15+">15 人以上 / 多业务线</option>
+                    </select>
+                  </Field>
+                  <Field id="fde-in-tier" label="预算区间">
+                    <select
+                      id="fde-in-tier"
+                      value={form.tier}
+                      onChange={set('tier')}
+                      className="h-10 rounded-lg border border-neutral-200 px-3 text-[13px] bg-neutral-50 text-neutral-600 focus:border-brand-400 focus:outline-none"
+                    >
+                      <option value="">请选择</option>
+                      <option value="diagnose">先做 ¥1,980 诊断</option>
+                      <option value="l1">1 万档</option>
+                      <option value="l2">2 万档</option>
+                      <option value="l3">3.8 万以上</option>
+                    </select>
+                  </Field>
+                  <Field id="fde-in-pain" label="现在最卡的一件事" span>
+                    <textarea
+                      id="fde-in-pain"
+                      value={form.pain}
+                      onChange={set('pain')}
+                      maxLength={2000}
+                      className="h-20 rounded-lg border border-neutral-200 px-3 py-2 text-[13px] bg-neutral-50 resize-none focus:border-brand-400 focus:outline-none"
+                      placeholder="例如：RFQ 来得挺多，业务员回复慢又不会报价"
+                    />
+                  </Field>
+                  {error && (
+                    <div
+                      id="fde-form-error"
+                      role="alert"
+                      aria-live="assertive"
+                      className="sm:col-span-2 text-[12px] text-red-600"
+                    >
+                      {error}
+                    </div>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={sending}
+                    className="sm:col-span-2 h-11 rounded-xl bg-brand-600 text-white text-sm font-bold hover:bg-brand-700 disabled:opacity-60"
+                  >
+                    {sending ? '提交中…' : '提交预约'}
+                  </button>
+                  <div className="sm:col-span-2 text-[11px] text-neutral-400 text-center">
+                    提交即同意我们通过微信/电话联系你，不做他用
+                  </div>
+                </form>
+              )}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* ═══════════ S4 对照表 ═══════════ */}
+      <section id="compare" className="px-4 md:px-6 py-12 md:py-14 bg-white scroll-mt-20">
+        <div className="max-w-[900px] mx-auto">
+          <div className="text-center mb-7">
+            <h2 className="text-2xl font-bold tracking-tight">课上自己填，还是让我们进场？</h2>
+            <p className="text-[13px] text-neutral-500 mt-2">先把四堂课的卡填完。填得动，这笔钱不用花。</p>
+          </div>
+          <div className="rounded-2xl border border-neutral-200 overflow-hidden">
+            <div className="grid grid-cols-3 bg-neutral-50 border-b border-neutral-200 text-xs font-semibold text-neutral-500">
+              <div className="px-3 md:px-5 py-3">&nbsp;</div>
+              <div className="px-3 md:px-5 py-3 text-center border-l border-neutral-200">AI 学员工具卡</div>
+              <div className="px-3 md:px-5 py-3 text-center border-l border-neutral-200 text-brand-700 bg-brand-50">FDE 派驻交付</div>
+            </div>
+            {COMPARE.map(([k, a, b], idx) => (
+              <div key={k} className={`grid grid-cols-3 text-[12.5px] ${idx < COMPARE.length - 1 ? 'border-b border-neutral-100' : ''}`}>
+                <div className="px-3 md:px-5 py-3.5 text-neutral-500">{k}</div>
+                <div className="px-3 md:px-5 py-3.5 text-center border-l border-neutral-100">{a}</div>
+                <div className="px-3 md:px-5 py-3.5 text-center border-l border-neutral-100 bg-brand-50/40">{b}</div>
+              </div>
+            ))}
+          </div>
+          <div className="text-center mt-6">
+            <a
+              href="#fde-contact"
+              className="inline-flex items-center h-11 px-6 rounded-xl bg-neutral-900 text-white text-[13.5px] font-semibold hover:bg-neutral-800"
+            >
+              直接约 3 小时诊断
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* 页脚 CTA */}
+      <section className="px-4 md:px-6 py-10 bg-brand-50/60 border-t border-neutral-200 text-center">
+        <div className="text-[15px] font-semibold">还在犹豫？先领第一张工具卡，免费。</div>
+        <div className="text-[12.5px] text-neutral-500 mt-1.5">填完 AI 基建那 8 张表，你就知道自己的店该不该上 AI。</div>
+        <div className="flex items-center justify-center gap-3 mt-4 flex-wrap">
+          <Link href="/ai-fde/course/1" className="h-10 px-5 rounded-xl bg-accent-600 text-white text-[13px] font-semibold flex items-center hover:bg-accent-700">从第一堂开始</Link>
+          <a href="#fde-contact" className="h-10 px-5 rounded-xl border border-neutral-300 bg-white text-[13px] font-semibold flex items-center hover:border-brand-300 hover:text-brand-700">预约诊断</a>
+        </div>
+      </section>
+    </div>
+  );
+}

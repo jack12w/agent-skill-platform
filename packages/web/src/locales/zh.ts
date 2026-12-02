@@ -1,6 +1,7 @@
 const zh = {
   nav: {
     skills: '技能广场',
+    aiFde: 'AI FDE',
     leaderboard: '排行榜',
     plugins: '插件',
     dashboard: '个人中心',
@@ -624,6 +625,7 @@ const zh = {
     comments: '评论管理',
     teams: '团队管理',
     feedbacks: '反馈建议',
+    fdeLeads: 'FDE 预约',
     logs: '操作日志',
     settings: '系统设置',
     published: '已发布',

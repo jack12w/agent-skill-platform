@@ -1,0 +1,91 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+
+/**
+ * 第一堂课工具卡（AI 基建）。
+ *
+ * 工具卡本体是独立 HTML（public/ai-fde/course-1.html，站内紫色已替换），
+ * 这里只做「登录墙 + 全屏承载」，不改卡内任何结构与交互。
+ *
+ * ⚠️ 已知边界：静态文件本身可被直接访问（/ai-fde/course-1.html）。
+ * 本页只挡住入口，挡不住猜到 URL 的人。工具卡是免费内容，这个级别够了；
+ * 若以后要严格鉴权，得把 HTML 放进 API 侧按 token 下发，别在这里加更复杂的判断。
+ */
+export default function CourseOnePage() {
+  const [state, setState] = useState<'checking' | 'authed' | 'anon'>('checking');
+
+  useEffect(() => {
+    let token: string | null = null;
+    try { token = localStorage.getItem('token'); } catch { /* 隐私模式 */ }
+    setState(token ? 'authed' : 'anon');
+  }, []);
+
+  return (
+    <div className={`bg-white ${state === 'authed' ? 'h-full' : ''}`} data-course="">
+      {/*
+        工具卡整页铺满视口。三处必须覆写的全局样式：
+
+        1) footer 隐藏 —— 全屏 iframe 下面再挂一条统一页脚会多出滚动条。
+        2) html/body 锁高度 + body 走 flex 纵向，main 吃掉剩余空间。
+        3) main 的 min-h-screen 归零，否则和 iframe 高度相加会溢出。
+
+        ⚠️ 不要改回 calc(100dvh - 87px) 这种硬编码。导航高度随断点变化，
+        实测 390px=73 / 768px=109 / 1024px=107 / 1280px=87 —— 中间宽度下菜单换行，
+        写死任何一个值都会在别的断点露出滚动条。
+
+        ⚠️ 高度链必须每一层都是确定值，少一层就退回 iframe 默认的 150px：
+        body(100%) → main(flex:1) → div[data-course](h-full) → iframe(h-full)。
+        上一版只在 iframe 上写 h-full、父 div 是 auto 高度，
+        结果百分比高度无效、工具卡被裁成 150px —— 验证时必须断言 iframe 的
+        实际高度≈视口高度，只断言「iframe 存在」会假通过。
+      */}
+      {state === 'authed' && (
+        <style>{[
+          'footer{display:none!important}',
+          'html,body{height:100%!important;overflow:hidden}',
+          'body{display:flex;flex-direction:column}',
+          'main{flex:1 1 auto!important;min-height:0!important;overflow:hidden}',
+        ].join('')}</style>
+      )}
+
+      {state === 'checking' && (
+        <div className="flex items-center justify-center h-[60vh]">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-brand-600" />
+        </div>
+      )}
+
+      {state === 'anon' && (
+        <div className="max-w-[480px] mx-auto px-6 py-16 text-center">
+          <div className="text-[11px] font-bold tracking-wider text-accent-700 mb-2">第一堂 · AI 基建</div>
+          <h1 className="text-2xl font-bold tracking-tight">登录后打开工具卡</h1>
+          <p className="text-sm text-neutral-600 mt-3 leading-relaxed">
+            工具卡会边填边存，需要绑定到你的账号才能保存进度。
+            登录后自动回到这张卡，不用重新找入口。
+          </p>
+          <div className="mt-6 flex items-center justify-center gap-3">
+            <Link
+              href="/auth?redirect=%2Fai-fde%2Fcourse%2F1"
+              className="h-11 px-6 rounded-xl bg-brand-600 text-white text-sm font-bold hover:bg-brand-700 flex items-center"
+            >
+              登录 / 注册
+            </Link>
+            <Link href="/ai-fde" className="h-11 px-6 rounded-xl border border-neutral-300 text-sm font-semibold flex items-center hover:border-brand-300 hover:text-brand-700">
+              先看看课程
+            </Link>
+          </div>
+          <p className="text-[11px] text-neutral-400 mt-6">4 堂课 · 在线工具卡可保存 · 全程免费</p>
+        </div>
+      )}
+
+      {state === 'authed' && (
+        <iframe
+          src="/ai-fde/course-1.html"
+          title="第一堂 AI 基建 · 学员工具卡"
+          className="w-full block border-0 h-full"
+        />
+      )}
+    </div>
+  );
+}

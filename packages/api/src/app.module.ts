@@ -12,6 +12,7 @@ import { WechatModule } from './wechat/wechat.module';
 import { PaymentsModule } from './payments/payments.module';
 import { PluginsModule } from './plugins/plugins.module';
 import { AiModule } from './ai/ai.module';
+import { FdeModule } from './fde/fde.module';
 import { HealthController } from './common/health.controller';
 import { AdminController } from './common/admin.controller';
 import { AdminService } from './common/admin.service';
@@ -86,6 +87,7 @@ import { PresenceMiddleware } from './common/presence.middleware';
     PaymentsModule,
     PluginsModule,
     AiModule,
+    FdeModule,
   ],
   controllers: [HealthController, AdminController, PublicTagGroupsController, AnalyticsController, FeedbackController],
   providers: [AdminService, AdminGuard],
