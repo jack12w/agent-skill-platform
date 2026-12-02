@@ -1251,7 +1251,7 @@ const en = {
       /* 2026-10-12 revamp: dropped the “seven page types” counting style (page count keeps
          changing; hardcoding it goes stale). Hero never shows “N pages covered” — buyers
          care about their workflow, not the page count. */
-      subtitle: 'One extension covering the full sourcing · collection · review workflow on Alibaba.com: store products, RFQ leads, public-sea and visitor buyers in one pass — straight into Excel, no more screenshots and side-by-side sheets.',
+      subtitle: 'One extension covering the full sourcing · collection · review workflow on Alibaba.com: store products, RFQ leads, public-sea and visitor buyers, the order ledger and all three ad back-ends in one pass — straight into Excel, no more screenshots and side-by-side sheets.',
       tag1: 'No extra back-office tabs',
       tag2: 'No manual copy-paste',
       tag3: 'One-time activation, long-term use',
@@ -1261,31 +1261,43 @@ const en = {
       heroManage: 'Manage subscription',
       heroNote: 'The installer is free; login activation unlocks the full feature set.',
 
-      /* 2026-11-15: the three groups were re-cut from page-based to business-based —
-         store operation / deal conversion / supply chain — so all 15 work bars have a
-         home. Insert new work bars into the matching group; groups need not be equal size. */
-      ovTitle: 'Three tracks: store operation, deal conversion, supply chain',
-      ovLead: '15 work bars grouped by the job they actually do: store operation watches your own and competitors’ numbers, deal conversion turns buyers and inquiries into one table, supply chain runs from 1688 sourcing all the way to the draft form — works out of the box.',
-      ov1Name: 'Store operation',
-      ov1Desc: 'Product growth, product detail, listing, rankings and traffic adviser — your own and competitors’ store data laid out in tables.',
-      ov1p1: 'Product growth: one-click capture of growth data, filter demoted / upgrade-shortfall products by category and copy product IDs in bulk to go pull data',
-      ov1p2: 'Product detail: visitors / inquiries / sales / conversion plus category-level data, full media package download — competitor products work the same way',
-      ov1p3: 'Rankings + Golden Factory list: full capture of hot / best-seller / top-review lists with sales, visitors and inquiries back-filled, plus factory years, area, staff and GMV',
-      ov1p4: 'Traffic adviser · traffic destination: paged full pull, with products / regions / categories exported as three separate CSVs',
-      ov1p5: 'Product listing: whole-store products plus images, videos and the operation sheet in one click — competitor stores can be scraped the same way',
-      ov2Name: 'Deal conversion',
-      ov2Desc: 'Public sea, visitors, RFQ, chat and search — five work bars that gather the buyers and inquiries scattered across pages into one table.',
-      ov2p1: 'Public-sea buyers: reuses the page’s own internal API to pull the full buyer set at once, field-level CSV export ready for your CRM',
-      ov2p2: 'Visitors: full 21-column visitor export, with entry keywords and site-wide preferred keywords side by side',
-      ov2p3: 'RFQ: real-time list capture, export straight into your follow-up sheet, then pick it up with [RFQ Market Analysis](https://skills.rehomi.com/skills/40226de1-fff7-4877-a519-be079ef74cae) and [RFQ Quoting](https://skills.rehomi.com/skills/2386401e-8444-4638-951b-228edcf71eb0); multi-keyword queueing with auto-flagged retries',
-      ov2p4: 'Chat · inquiries: full chat history capture, exported as JSON or CSV — see at a glance who is handling which buyer',
-      ov2p5: 'Search · keywords: live readouts of product count, supplier count and suggestion words on both the classic and the new Deep Search page — sourcing reference without login',
-      ov3Name: 'Supply chain',
-      ov3Desc: 'Two 1688 sourcing work bars plus the draft-import bar: from picking a source offer to filling the publish form, one chain.',
-      ov3p1: '1688 search: each card shows 30-day sales / 48h pickup rate / stock-keep rate, read as you scroll; suggestion words exported as CSV',
-      ov3p2: '1688 offer detail: reads on mount, downloads main / SKU / description images and videos as a package, with operation metrics and category carried along',
-      ov3p3: 'Draft import: collects Alibaba.com products into a local queue and fills the publish form in one click, with exact SKU matching and read-back verification',
-      ov3p4: 'Import queue: counts, detail, delete and clear, media downloaded on enqueue — reuse across stores and listings',
+      /* 2026-12-02: three groups → four, 14 → 20 work bars, matching
+         waimaochajian/插件工作条数据能力总览.md (20 bars = 23 manifest entries).
+         Grouping follows the order of a working day: source → list → follow buyers →
+         read data & ads. Five bars per group so the count adds up to 20.
+         When adding a bar: pick the group, insert as pN, and sync PLUGIN_FEATURES in
+         plugins/data.ts (it feeds the JSON-LD featureList — miss it and the page and
+         the structured data disagree). */
+      ovTitle: 'Four tracks: sourcing, store & products, buyers, data & ads',
+      ovLead: '20 work bars grouped by the job they actually do: sourcing shows what the market sells, store & products lays out your own and competitors’ numbers, buyers turns the buyers scattered across pages into one table, data & ads tracks where visitors go and whether ad spend pays — works out of the box.',
+      ov1Name: 'Sourcing',
+      ov1Desc: 'Alibaba.com search (classic and the new Deep Search), 1688 search and offer detail, plus rankings — every number you check while choosing products.',
+      ov1p1: 'Search · keywords: live readouts of product count, supplier count and suggestion words on both the classic and the new Deep Search page — sourcing reference without login',
+      ov1p2: 'Search · Deep Search (AI): the same readouts on the new AI search page, with visitors / inquiries / sales shown right on each product card',
+      ov1p3: '1688 search: each card shows 30-day sales / 48h pickup rate / stock-keep rate, read as you scroll; suggestion words exported as CSV',
+      ov1p4: '1688 offer detail: reads on mount, downloads main / SKU / description images and videos as a package, with operation metrics and category carried along',
+      ov1p5: 'Rankings: full capture of hot / best-seller / top-review lists with sales, visitors and inquiries back-filled — see at a glance what competitors are selling',
+      ov2Name: 'Store & products',
+      ov2Desc: 'Product growth, detail, listing and the factory list, plus draft import on the publish page — your own and competitors’ product data laid out, and the picks you make go straight into the form.',
+      ov2p1: 'Product growth: one-click capture of growth data, filter demoted / upgrade-shortfall products by category and copy product IDs in bulk to go pull data',
+      ov2p2: 'Product detail: visitors / inquiries / sales / conversion plus category-level data, full media package download — competitor products work the same way',
+      ov2p3: 'Product listing: whole-store products plus images, videos and the operation sheet in one click — competitor stores can be scraped the same way',
+      ov2p4: 'Golden factory list: factory years, area, staff, GMV, response time and on-time shipping rate exported together to benchmark against competitors',
+      ov2p5: 'Draft import: collects Alibaba.com products into a local queue and fills the publish form in one click, with exact SKU matching and read-back verification',
+      ov3Name: 'Buyers',
+      ov3Desc: 'Public sea, Xiaoman, visitors, RFQ and chat — five work bars that gather the buyers and inquiries scattered across pages into one table.',
+      ov3p1: 'Public-sea buyers: reuses the page’s own internal API to pull the full buyer set at once, field-level CSV export ready for your CRM',
+      ov3p2: 'Xiaoman public sea: full or incremental pull of Xiaoman CRM public-sea customers, 18 key fields plus every contact exported together',
+      ov3p3: 'Visitors: full 21-column visitor export, with entry keywords and site-wide preferred keywords side by side',
+      ov3p4: 'RFQ: real-time list capture, export straight into your follow-up sheet, then pick it up with [RFQ Market Analysis](https://skills.rehomi.com/skills/40226de1-fff7-4877-a519-be079ef74cae) and [RFQ Quoting](https://skills.rehomi.com/skills/2386401e-8444-4638-951b-228edcf71eb0); multi-keyword queueing with auto-flagged retries',
+      ov3p5: 'Chat · inquiries: full chat history capture, exported as JSON or CSV — see at a glance who is handling which buyer',
+      ov4Name: 'Data & ads',
+      ov4Desc: 'Benchmark competitors, trace where visitors go, read every order, and pull all three ad back-ends in one pass.',
+      ov4p1: 'Competitor capability: search suppliers by keyword and capture as you scroll, 30 columns against the industry average — a rival’s star level, response and scale at a glance',
+      ov4p2: 'Traffic adviser · traffic destination: paged full pull, with products / regions / categories exported as three separate CSVs — see exactly whose listing your visitors went to',
+      ov4p3: 'Buyer insight · preferred products: pulls the buyer’s site-wide preferred products, sorted by opportunity index, so sourcing and pricing have evidence behind them',
+      ov4p4: 'Order ledger: one click turns every order into a ledger, with test / full / incremental modes, remaining balance and buyer tier included',
+      ov4p5: 'Three ad lines: 全站推广 · 推商品 / 推工厂 / 标准推广 captured in one pass, weekly (last 7 days) or monthly (last 30 days), to reconcile spend against opportunities',
 
       /* 2026-10-12: field table collapsed — one value line up front, full table behind
          fFull. f1-f8 stay as the detail rows inside the collapsed block. */

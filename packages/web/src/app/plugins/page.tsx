@@ -439,8 +439,10 @@ export default function PluginsPage() {
     [t('plugins.page.q6q'), t('plugins.page.q6a')],
   ];
 
-  /* 2026-11-15：三组按业务线重排（店铺运营 / 业务转化 / 供应链），组内条数 5 / 5 / 4，
-     覆盖当时全部 15 个工作条。组内条数不要求相等，加条就改对应数组。 */
+  /* 2026-12-02：四组 / 20 条，与 waimaochajian/插件工作条数据能力总览.md 逐条对齐
+     （原先三组 14 条，缺买家参谋、竞店能力、订单台账、小满公海、广告三线、
+     新版 Deep Search 六条）。分组按「一天里先干什么」：找货 → 上架 → 跟买家 → 看数据。
+     加条就改对应数组，并同步 locales 与 data.ts 的 PLUGIN_FEATURES。 */
   const ovBars = [
     {
       name: t('plugins.page.ov1Name'),
@@ -472,6 +474,18 @@ export default function PluginsPage() {
         t('plugins.page.ov3p2'),
         t('plugins.page.ov3p3'),
         t('plugins.page.ov3p4'),
+        t('plugins.page.ov3p5'),
+      ],
+    },
+    {
+      name: t('plugins.page.ov4Name'),
+      desc: t('plugins.page.ov4Desc'),
+      pts: [
+        t('plugins.page.ov4p1'),
+        t('plugins.page.ov4p2'),
+        t('plugins.page.ov4p3'),
+        t('plugins.page.ov4p4'),
+        t('plugins.page.ov4p5'),
       ],
     },
   ];
@@ -577,7 +591,9 @@ export default function PluginsPage() {
             {t('plugins.page.ovLead')}
           </p>
 
-          <div className="mt-8 grid gap-5 md:grid-cols-3">
+          {/* 2026-12-02：工作条从 14 条补到 20 条后分四组。原 md:grid-cols-3 放四张卡
+              会掉成 3+1，最后一张孤零零半宽；改 2 列排 2×2，每条工作条也多了横向空间。 */}
+          <div className="mt-8 grid gap-5 md:grid-cols-2">
             {ovBars.map((b, i) => (
               <div key={b.name} className="bg-white rounded-2xl border border-neutral-200 p-6 shadow-card">
                 <div className="text-xs font-bold text-[#E8112D]">0{i + 1}</div>
