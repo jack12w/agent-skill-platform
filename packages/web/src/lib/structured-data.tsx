@@ -334,3 +334,79 @@ export function FaqPageSchema({ faqs }: { faqs: Array<{ q: string; a: string }> 
 
   return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml(data) }} />;
 }
+
+/* ── 插件市场：SoftwareApplication + 订阅档 ────────── */
+
+export type PluginOfferInput = {
+  name: string;
+  price: string;
+  priceCurrency: string;
+  description?: string;
+  availability?: string;
+  url?: string;
+};
+
+/**
+ * 浏览器扩展（SoftwareApplication）。
+ *
+ * Google 的软件应用富媒体要求：name + 至少一个 Offer（price / priceCurrency /
+ * availability）。**不写 aggregateRating / review** —— 平台没有公开评分体系，
+ * 编一个评分属于「结构化数据与页面不一致」，轻则丢富媒体，重则手动操作。
+ *
+ * 价格由调用方从 /api/plugins 实时传入，这里不做任何默认值：
+ * 一旦写死，促销到期就会与页面展示价不一致。
+ */
+export function PluginSoftwareAppSchema({
+  name,
+  url,
+  description,
+  applicationCategory = 'BusinessApplication',
+  operatingSystem = 'Chrome, Microsoft Edge',
+  features,
+  offers,
+}: {
+  name: string;
+  url: string;
+  description: string;
+  applicationCategory?: string;
+  operatingSystem?: string;
+  features?: string[];
+  offers?: PluginOfferInput[];
+}) {
+  const data: Record<string, unknown> = {
+    '@context': 'https://schema.org',
+    '@type': 'SoftwareApplication',
+    name,
+    description,
+    url,
+    applicationCategory,
+    operatingSystem,
+    inLanguage: 'zh-CN',
+    softwareRequirements: 'Chrome 或 Microsoft Edge 等 Chromium 内核浏览器，需开启开发者模式以加载扩展包',
+    provider: {
+      '@type': 'Organization',
+      name: 'SkillDepot',
+      url: BASE_URL,
+      logo: `${BASE_URL}/logo.svg`,
+    },
+  };
+
+  if (Array.isArray(features) && features.length > 0) {
+    data.featureList = features;
+  }
+
+  // 没有 offer 就整个不写 offers：空的 offers 数组比没有更糟（schema 校验会报错）
+  if (Array.isArray(offers) && offers.length > 0) {
+    data.offers = offers.map((o) => ({
+      '@type': 'Offer',
+      name: o.name,
+      price: o.price,
+      priceCurrency: o.priceCurrency,
+      availability: o.availability || 'https://schema.org/InStock',
+      url: o.url || url,
+      ...(o.description ? { description: o.description } : {}),
+    }));
+  }
+
+  return <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: jsonLdHtml(data) }} />;
+}

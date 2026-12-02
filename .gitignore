@@ -9,6 +9,9 @@ dist/
 *.log
 *.tsbuildinfo
 *.bak
+# 改前备份也可能以 .bak-<名字>.html 形式存在（如 .bak-ai-fde-preview-v1.html）——
+# `*.bak` 只匹配结尾、`.bak-*/` 只匹配目录，这种文件名两个都漏，必须单独兜住。
+*.bak-*.html
 .DS_Store
 # 微信支付证书（私钥/平台证书，禁止入库，避免密钥泄露）
 certs/

@@ -34,6 +34,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'weekly',
       priority: 0.9,
     },
+    // 插件市场同样只收中文版：/en/plugins 是中间件 rewrite 到同一路由、
+    // 靠 cookie 切英文文案，canonical 只有一份中文 URL，收了等于提交重复页。
+    {
+      url: `${BASE_URL}/plugins`,
+      lastModified: new Date(),
+      changeFrequency: 'weekly',
+      priority: 0.9,
+    },
   ];
 
   // 动态获取所有 skill 页面

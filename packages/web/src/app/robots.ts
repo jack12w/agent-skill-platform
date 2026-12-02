@@ -15,7 +15,7 @@ import { MetadataRoute } from 'next';
  * 若以后要拒绝训练语料，把下面注释掉的那几条放开即可，不影响引用链路。
  */
 export default function robots(): MetadataRoute.Robots {
-  const PUBLIC = ['/', '/skills', '/leaderboard', '/ai-fde', '/teams/', '/users/'];
+  const PUBLIC = ['/', '/skills', '/leaderboard', '/plugins', '/ai-fde', '/teams/', '/users/'];
   const PRIVATE = ['/auth', '/hub', '/dashboard', '/submit', '/*/edit', '/api/'];
 
   return {
