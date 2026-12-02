@@ -163,7 +163,9 @@ export default function Leaderboard() {
                     {isTeam && (
                       <span className="px-2.5 py-1 rounded-full bg-brand-50 text-brand-700 text-xs font-medium">
                         {isWeekly
-                          ? t('leaderboard.newMembers', { n: item.new_members })
+                          ? item.new_members > 0
+                            ? t('leaderboard.newMembers', { n: item.new_members })
+                            : t('leaderboard.weekNoNewMembers')
                           : t('leaderboard.memberTotal', { n: item.member_count })}
                       </span>
                     )}
@@ -171,6 +173,13 @@ export default function Leaderboard() {
                       {item.skill_count} {t('leaderboard.skills')} · {item.likes} {t('leaderboard.likes')} ·{' '}
                       {item.downloads} {t('leaderboard.downloads')}
                     </div>
+                    {isWeekly && (
+                      <div className="text-xs font-medium text-brand-600">
+                        {item.week_skills > 0
+                          ? t('leaderboard.weekNewSkills', { n: item.week_skills })
+                          : t('leaderboard.weekNoNewSkills')}
+                      </div>
+                    )}
                     <div className="mt-1 text-3xl font-bold text-brand-700">{Number(item.score).toFixed(1)}</div>
                     <div className="text-xs text-neutral-400">{t('leaderboard.scoreLabel')}</div>
                   </Link>
@@ -187,11 +196,21 @@ export default function Leaderboard() {
                 </div>
                 {list.map((item, i) => {
                   const rank = i + 4;
+                  const weekSkillsLabel =
+                    item.week_skills > 0
+                      ? t('leaderboard.weekNewSkills', { n: item.week_skills })
+                      : t('leaderboard.weekNoNewSkills');
                   const meta = isTeam
                     ? isWeekly
-                      ? `${t('leaderboard.newMembers', { n: item.new_members })} · ${item.skill_count} ${t('leaderboard.skills')}`
+                      ? `${
+                          item.new_members > 0
+                            ? t('leaderboard.newMembers', { n: item.new_members })
+                            : t('leaderboard.weekNoNewMembers')
+                        } · ${item.skill_count} ${t('leaderboard.skills')}`
                       : `${item.member_count} ${t('leaderboard.members')} · ${item.skill_count} ${t('leaderboard.skills')}`
-                    : `${t('leaderboard.creator')} · ${item.skill_count} ${t('leaderboard.skills')}`;
+                    : isWeekly
+                      ? `${t('leaderboard.creator')} · ${item.skill_count} ${t('leaderboard.skills')} · ${weekSkillsLabel}`
+                      : `${t('leaderboard.creator')} · ${item.skill_count} ${t('leaderboard.skills')}`;
                   return (
                     <div
                       key={item.id}

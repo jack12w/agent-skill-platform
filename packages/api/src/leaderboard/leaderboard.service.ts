@@ -14,13 +14,16 @@ export class LeaderboardService {
   /**
    * 实时聚合，单一数据源 = skill_stats（recordEvent 每次点赞/下载都会维护，新鲜度无差别）。
    *
-   * 分数公式（保留技能数的「对数衰减」，让少数高价值技能也能压过大量平庸技能，
-   * 避免排名随技能数量线性飙升、看不出哪个技能有价值）：
-   *   score = LOG(2, skill_count + 1) * 5 + 0.3 * likes + 0.3 * downloads
-   * - 周榜：likes/downloads 取 skill_stats.likes_7d / downloads_7d；
-   *         skill_count = 近 7 天上传的技能。
-   * - 总榜：likes/downloads 取 skill_stats.likes_total / downloads_total；
-   *         skill_count = 全部已发布技能。
+   * skill_count 两种榜单口径统一 = 全部已发布技能数（对外就是「这个主体有多少技能」）。
+   * 周期维度不再塞进 skill_count：周榜的「近 7 天新增」单独用 week_skills 暴露，
+   * 否则全平台一周零上传时所有人都会显示「0 技能」，看起来像故障。
+   *
+   * 分数公式（总榜保留技能数的「对数衰减」，让少数高价值技能也能压过大量平庸技能，
+   * 避免排名随技能数量线性飙升）：
+   * - 总榜：score = LOG(2, skill_count + 1) * 5 + 0.3 * likes_total + 0.3 * downloads_total
+   * - 周榜：score = 0.3 * likes_7d + 0.3 * downloads_7d
+   *         （周榜口径 = 本周互动排名；本周上传只用 week_skills 展示，不参与排名，
+   *           避免「0 新增技能」的主体靠技能数项空刷分数）
    *
    * 团队条目额外暴露 member_count（成员总数）/ new_members（近 7 天新增，来自 team_members.joined_at）。
    */
@@ -42,10 +45,27 @@ export class LeaderboardService {
     const likeCol = isWeekly ? 'st.likes_7d' : 'st.likes_total';
     const dlCol = isWeekly ? 'st.downloads_7d' : 'st.downloads_total';
 
-    // 技能数：周榜仅统计近 7 天上传的技能
-    const skillCountExpr = isWeekly
-      ? "COUNT(DISTINCT s.id) FILTER (WHERE s.created_at >= NOW() - INTERVAL '7 days')"
-      : 'COUNT(DISTINCT s.id)';
+    // 技能数：两种榜单统一为「全部已发布技能数」
+    const skillCountExpr = 'COUNT(DISTINCT s.id)';
+    // 周榜附加维度：近 7 天新增技能数（只展示，不参与排名）
+    const weekSkillsExpr =
+      "COUNT(DISTINCT s.id) FILTER (WHERE s.created_at >= NOW() - INTERVAL '7 days')";
+    const weekSkillsSelect = isWeekly ? `,\n        ${weekSkillsExpr} AS week_skills` : '';
+
+    // 周榜只按本周互动计分；总榜保留技能数的对数衰减项
+    const scoreExpr = isWeekly
+      ? `COALESCE(SUM(${likeCol}), 0) * 0.3
+          + COALESCE(SUM(${dlCol}), 0) * 0.3`
+      : `LOG(2, ${skillCountExpr} + 1) * 5
+          + COALESCE(SUM(${likeCol}), 0) * 0.3
+          + COALESCE(SUM(${dlCol}), 0) * 0.3`;
+
+    // 周榜只保留本周有互动的主体（技能数已恒为正，不能再用它做门槛）；
+    // 总榜保留所有有已发布技能的主体
+    const havingExpr = isWeekly
+      ? `COALESCE(SUM(${likeCol}), 0) + COALESCE(SUM(${dlCol}), 0) > 0`
+      : `${skillCountExpr} > 0
+        OR COALESCE(SUM(${likeCol}), 0) + COALESCE(SUM(${dlCol}), 0) > 0`;
 
     // 团队额外维度：成员总数 / 近 7 天新增成员（每团队为常量，GROUP BY 后用 MAX 取回安全）
     const memberSelect = isTeam
@@ -68,18 +88,15 @@ export class LeaderboardService {
         ${skillCountExpr} AS skill_count,
         COALESCE(SUM(${likeCol}), 0) AS likes,
         COALESCE(SUM(${dlCol}), 0) AS downloads,
-        LOG(2, ${skillCountExpr} + 1) * 5
-          + COALESCE(SUM(${likeCol}), 0) * 0.3
-          + COALESCE(SUM(${dlCol}), 0) * 0.3 AS score
-        ${memberSelect}
+        ${scoreExpr} AS score
+        ${memberSelect}${weekSkillsSelect}
       FROM skills s
       LEFT JOIN skill_stats st ON st.skill_id = s.id
       ${memberJoin}
       LEFT JOIN ${subjectTable} subj ON subj.id = ${subjectIdCol}
       WHERE ${subjectIdCol} IS NOT NULL AND s.status = 'published' ${teamFilter}
       GROUP BY ${subjectIdCol}, subj.name
-      HAVING ${skillCountExpr} > 0
-        OR COALESCE(SUM(${likeCol}), 0) + COALESCE(SUM(${dlCol}), 0) > 0
+      HAVING ${havingExpr}
       ORDER BY score DESC
       LIMIT 50
       `,
@@ -97,6 +114,9 @@ export class LeaderboardService {
       if (isTeam) {
         row.member_count = Number(r.member_count) || 0;
         row.new_members = Number(r.new_members) || 0;
+      }
+      if (isWeekly) {
+        row.week_skills = Number(r.week_skills) || 0;
       }
       return row;
     });
