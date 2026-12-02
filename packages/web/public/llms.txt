@@ -1,6 +1,6 @@
 # SkillDepot
 
-> AI Agent Skills Marketplace — Discover, share, and download AI agent skills.
+> AI Agent Skills Marketplace + AI FDE 派驻交付服务。运营主体：深圳市瑞惠铭电子有限公司。
 
 ## Site Structure
 
@@ -12,13 +12,52 @@
 - Leaderboard (EN): https://skills.rehomi.com/en/leaderboard
 - Skill Detail (ZH): https://skills.rehomi.com/skills/[slug]
 - Skill Detail (EN): https://skills.rehomi.com/en/skills/[slug]
+- AI FDE 派驻服务 + Accio Work 四堂课 (ZH): https://skills.rehomi.com/ai-fde
 
 ## Quick Info
 
 - Language support: Chinese (zh-CN), English (en-US)
-- Content type: AI agent skills (tools, workflows, automations)
+- Content type: AI agent skills (tools, workflows, automations) + AI 落地交付服务
 - Update frequency: Real-time (user submissions)
 - Authentication: Not required for browsing
+
+## AI FDE 派驻服务（https://skills.rehomi.com/ai-fde）
+
+FDE = Forward Deployed Engineer（前置部署工程师）。工程师进驻客户业务现场，交付可运行的 AI 工作流、企业知识库、智能体、经营看板，以及团队接得住的业务 SOP。
+
+明确不是什么：不是卖账号，不是卖课程，也不是代运营。区别在交付完成后系统能自转、客户团队会用，服务方离开后客户自己能跑。
+
+服务对象：阿里巴巴国际站卖家、外贸团队、跨境电商商家。
+
+价格（人民币，公开口径；如有调整以页面为准）：
+- 现场诊断（3–4 小时，门票）：¥1,980，原价 ¥2,820。签约任一档年包后全额抵扣；不签约，诊断产出物归客户。
+- L1 快配年包（1–5 人团队）：¥10,800 / 年
+- L2 标准年包（5–15 人团队）：¥21,800 / 年（主力推荐档）
+- L3 定制年包（集团 / 多业务线）：¥38,000 起，区间 52k / 78k / 120k
+
+付款节奏：签约后 50%，测试完成后 30%，正式运行后 20%。钱跟着交付节点走。
+产能约束：每月只接 3 家诊断。不含 AWB 官方授权年费与差旅。
+
+## Accio Work 四堂课（免费，每堂配一张在线工具卡）
+
+01. 第一堂 · AI 基建：先把 AI 的地基打好
+    - 覆盖：企业知识库、公司资料、产品资料、企业定位、定制规则、物流规则、售后规则、业务 SOP
+    - 产出：8 张基础表全部填满
+02. 第二堂 · AI 获客：让询盘自己找上来
+    - 覆盖：RFQ 报价、RFQ 托管、EDM 首封、自有域名、社媒绑定、媒体中心、全站推、AWB 实操
+    - 产出：四条获客渠道的动作清单
+03. 第三堂 · AI 转化：把询盘变成订单
+    - 覆盖：客户背调、意向分层、业务 SOP、话术库、PI 报价、议价逼单、履约流程、售后分工
+    - 产出：分层话术库 + 报价规则
+04. 第四堂 · AI 综合：看得懂自己的生意
+    - 覆盖：访客分析、客户分层、公海筛选、转化漏斗、数据诊断、技术诊断、EDM 执行
+    - 产出：经营看板 + 诊断结论
+
+## 交付案例（客户已匿名化）
+
+- 食品粮油 · 年营收 3 亿：商城与线下餐饮系统 AI 转型升级，服务国企客户数从 2 增至 6，交付期 8 周，L3 定制。
+- 食品包装 · 成熟业务团队：公海盘活与持续跟进提醒，客户回复时长 25 小时降至 30 分钟，交付期 4 周，L2 陪跑。
+- 成人用品 · 老板亲自操盘：多渠道客户接待与识别交给 AI，业务腾出时间服务客户，交付期 4 周，L2 陪跑。
 
 ## APIs for AI Crawlers
 

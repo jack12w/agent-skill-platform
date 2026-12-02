@@ -25,6 +25,15 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
     ...langVariant(`${BASE_URL}/skills`),
     ...langVariant(`${BASE_URL}/leaderboard`),
+    // AI FDE 落地页只收中文版：/en/ai-fde 是中间件改写过来的同一份中文内容
+    // （页面文案未做 i18n，canonical 指向中文），把 /en 版塞进 sitemap
+    // 等于主动提交一个重复页，反而稀释权重。
+    {
+      url: `${BASE_URL}/ai-fde`,
+      lastModified: new Date(),
+      changeFrequency: 'weekly',
+      priority: 0.9,
+    },
   ];
 
   // 动态获取所有 skill 页面
