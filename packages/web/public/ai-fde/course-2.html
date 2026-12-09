@@ -1,0 +1,1387 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>学员工具卡 · 第二堂 AI 获客</title>
+<style>
+:root{
+  --brand:#7C3AED; --brand-d:#6D28D9; --brand-l:#A78BFA;
+  --bg:#F5F6F8; --card:#FFFFFF;
+  --ink:#1F2937; --ink2:#4B5563; --muted:#6B7280; --line:#D8DEE7; --line2:#E5E7EB;
+  --danger:#B42318; --ok:#2F7D5B; --r:16px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--ink);
+  font-family:'Microsoft YaHei','PingFang SC','Hiragino Sans GB',sans-serif;
+  font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer;border:none;background:none;font-size:14px}
+input,textarea,select{font-family:inherit;font-size:15px;color:var(--ink)}
+a{color:var(--brand);text-decoration:none}
+
+/* ===== 顶栏 ===== */
+.topbar{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.94);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--line2)}
+.topbar-in{max-width:1400px;margin:0 auto;padding:13px 24px;
+  display:flex;align-items:center;gap:20px}
+.brand{display:flex;align-items:baseline;gap:10px;flex:0 0 auto}
+.brand b{font-size:17px;letter-spacing:.5px}
+.brand span{font-size:12px;color:var(--muted);letter-spacing:1px}
+.prog-wrap{flex:1;display:flex;align-items:center;gap:12px;min-width:0}
+.prog-bar{flex:1;height:7px;background:#E8ECF2;border-radius:99px;overflow:hidden;min-width:60px}
+.prog-fill{height:100%;width:0;background:linear-gradient(90deg,#7C3AED,#A78BFA);
+  border-radius:99px;transition:width .35s ease}
+.prog-txt{font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.prog-txt b{color:var(--brand);font-size:15px}
+.actions{display:flex;gap:8px;flex:0 1 auto;flex-wrap:wrap;justify-content:flex-end;min-width:0}
+.btn{padding:8px 14px;border-radius:9px;border:1px solid var(--line);
+  background:#fff;color:var(--ink2);transition:.15s;white-space:nowrap}
+.btn:hover{border-color:var(--brand);color:var(--brand)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:bold}
+.btn.primary:hover{background:var(--brand-d);border-color:var(--brand-d);color:#fff}
+.save-state{font-size:12px;color:var(--muted);white-space:nowrap;min-width:74px;text-align:right}
+
+/* ===== 布局 ===== */
+.layout{max-width:1400px;margin:0 auto;padding:26px 24px 80px;display:grid;
+  grid-template-columns:228px 1fr;gap:28px;align-items:start}
+.side{position:sticky;top:86px}
+.side-h{font-size:11px;color:var(--muted);letter-spacing:1.5px;margin:0 0 10px 12px}
+.side a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;
+  color:var(--ink2);font-size:14px;transition:.15s}
+.side a:hover{background:#fff;color:var(--brand)}
+.side a.on{background:#fff;color:var(--brand);font-weight:bold;box-shadow:0 1px 3px rgba(31,41,55,.06)}
+.side a i{width:6px;height:6px;border-radius:50%;background:var(--line);flex:0 0 auto}
+.side a.on i{background:var(--brand)}
+.side a em{margin-left:auto;font-style:normal;font-size:11px;color:var(--muted)}
+.side a.done em{color:var(--ok);font-weight:bold}
+.side-foot{margin-top:18px;padding:14px;background:#fff;border-radius:12px;
+  font-size:12px;color:var(--muted);line-height:1.7}
+
+/* ===== 卡片 ===== */
+.mod{background:var(--card);border-radius:var(--r);padding:26px 28px;margin-bottom:20px;
+  scroll-margin-top:86px;box-shadow:0 1px 2px rgba(31,41,55,.04)}
+.mod-hd{display:flex;align-items:flex-start;gap:14px;margin-bottom:6px}
+.mod-no{width:34px;height:34px;border-radius:10px;background:#F5F3FF;color:var(--brand);
+  font-weight:bold;font-size:14px;display:flex;align-items:center;justify-content:center;
+  flex:0 0 auto;font-variant-numeric:tabular-nums}
+.mod-t{flex:1}
+.mod-t h2{font-size:20px;letter-spacing:.3px}
+.mod-t p{font-size:13px;color:var(--muted);margin-top:2px}
+.mod-tool{display:flex;gap:6px;flex:0 0 auto}
+.mini{padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:#fff;
+  color:var(--muted);font-size:12px;transition:.15s}
+.mini:hover{border-color:var(--brand);color:var(--brand)}
+.mod-hr{height:1px;background:var(--line2);margin:16px 0 20px}
+
+/* ===== 表单 ===== */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 16px}
+.grid.two{grid-template-columns:repeat(2,1fr)}
+.grid.four{grid-template-columns:repeat(4,1fr)}
+.f{display:flex;flex-direction:column;gap:6px;min-width:0}
+.f.wide{grid-column:1/-1}
+.f label{font-size:13px;color:var(--ink2);font-weight:bold;display:flex;gap:5px;align-items:center}
+.f label .req{color:#D9534F;font-weight:normal}
+.f input,.f textarea,.f select{width:100%;padding:9px 11px;border:1px solid var(--line);
+  border-radius:8px;background:#FCFDFE;outline:none;transition:.15s;font-size:14.5px}
+.f input:focus,.f textarea:focus,.f select:focus{border-color:var(--brand);
+  background:#fff;box-shadow:0 0 0 3px rgba(180,83,9,.12)}
+.f textarea{resize:vertical;min-height:62px;line-height:1.6}
+.f .hint{font-size:11.5px;color:#9AA3AF;margin-top:-2px}
+.f.filled input,.f.filled textarea,.f.filled select{border-color:#BBE0CB;background:#F8FDFA}
+
+/* ===== 行卡 ===== */
+.rows{display:flex;flex-direction:column;gap:12px}
+.row{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:#FCFDFE}
+.row-hd{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.row-hd b{font-size:15px}
+.row-hd .tag{font-style:normal;font-size:11px;padding:2px 8px;border-radius:99px;
+  background:#F5F3FF;color:var(--brand);font-weight:normal;letter-spacing:.5px}
+.row-hd .del{margin-left:auto;color:var(--muted);font-size:12px;padding:4px 8px;border-radius:6px}
+.row-hd .del:hover{background:#FDECEA;color:var(--danger)}
+.row .grid{grid-template-columns:repeat(3,1fr);gap:10px 12px}
+.row .grid.two{grid-template-columns:repeat(2,1fr)}
+.add-row{width:100%;padding:12px;border:1.5px dashed var(--line);border-radius:12px;
+  color:var(--muted);font-size:14px;background:#fff;transition:.15s;margin-top:2px}
+.add-row:hover{border-color:var(--brand);color:var(--brand);background:#FDFBFF}
+
+/* ===== RFQ 打分 ===== */
+.rfq{border:1px solid var(--line);border-radius:14px;padding:16px 18px;background:#FCFDFE;margin-bottom:12px}
+.rfq-top{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.rfq-top b{font-size:14px;flex:0 0 auto}
+.rfq-top input{flex:1;min-width:140px;padding:8px 11px;border:1px solid var(--line);
+  border-radius:8px;background:#fff;outline:none;font-size:14px}
+.rfq-top input:focus{border-color:var(--brand);box-shadow:0 0 0 3px rgba(180,83,9,.12)}
+.score{margin-left:auto;display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.score .n{font-size:20px;font-weight:bold;font-variant-numeric:tabular-nums;color:var(--muted)}
+.score .badge{font-size:12px;padding:3px 10px;border-radius:99px;background:#EEF0F3;color:var(--muted);font-weight:bold}
+.score .badge.hot{background:#FDECEA;color:var(--danger)}
+.score .badge.std{background:#F5F3FF;color:var(--brand)}
+.score .badge.no{background:#EEF0F3;color:#6B7280}
+.dims{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}
+.dims .f label{font-size:12px;font-weight:normal;color:var(--muted)}
+.dims .f select{padding:7px 8px;font-size:13.5px;text-align:center}
+.rfq .act{margin-top:10px}
+.del-rfq{margin-left:auto;color:var(--muted);font-size:12px;padding:4px 8px;border-radius:6px}
+.del-rfq:hover{background:#FDECEA;color:var(--danger)}
+
+/* ===== RFQ 报价：准入 / 判定 / 折叠 ===== */
+.gate{border:1px dashed #DDD6FE;border-radius:12px;padding:12px 14px;background:#FCFAFF;margin-bottom:12px}
+.gate-hd{display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap}
+.gate-hd b{font-size:13px}
+.gate-hd .g{font-size:11px;padding:2px 9px;border-radius:99px;background:#EEF0F3;color:#6B7280;
+  font-weight:bold;margin-left:auto;white-space:nowrap}
+.gate-hd .g.bad{background:#FDECEA;color:var(--danger)}
+.gate-hd .g.ok{background:#EAF6F0;color:var(--ok)}
+.gate-hd .g.wait{background:#F5F3FF;color:var(--brand)}
+.gate .dims{grid-template-columns:repeat(5,1fr)}
+.verdict{display:flex;gap:8px;font-size:13px;line-height:1.7;padding:10px 12px;border-radius:10px;
+  background:#fff;border:1px solid var(--line2);margin-top:10px}
+.verdict b{flex:0 0 auto;color:var(--brand)}
+.verdict.dead{background:#FDECEA;border-color:#F5C9C4}
+.verdict.dead b{color:var(--danger)}
+.qb-tg{width:100%;margin-top:10px;padding:10px 12px;border:1.5px dashed var(--line);border-radius:11px;
+  color:var(--ink2);font-size:13.5px;background:#fff;transition:.15s;text-align:left;
+  display:flex;gap:8px;align-items:center}
+.qb-tg:hover{border-color:var(--brand);color:var(--brand);background:#FDFBFF}
+.qb-tg i{font-style:normal;margin-left:auto;font-size:12px;color:var(--muted)}
+.qb{display:none;margin-top:12px}
+.qb.show{display:block}
+.qsub{font-size:12.5px;font-weight:bold;color:var(--brand);margin:16px 0 8px;
+  padding-left:8px;border-left:3px solid var(--brand-l)}
+.qsub:first-child{margin-top:0}
+.qsub em{font-style:normal;font-weight:normal;color:var(--muted);font-size:11.5px;margin-left:6px}
+.plans3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.plan3{border:1px solid var(--line);border-radius:11px;padding:11px 12px;background:#fff}
+.plan3.hi{border-color:#DDD6FE;background:#FAF5FF}
+.plan3-hd{font-size:12.5px;font-weight:bold;margin-bottom:8px;display:flex;gap:6px;
+  align-items:baseline;flex-wrap:wrap}
+.plan3-hd em{font-style:normal;font-size:10.5px;font-weight:normal;padding:1px 7px;
+  border-radius:99px;background:#F5F3FF;color:var(--brand)}
+.plan3 .f{gap:4px;margin-bottom:7px}
+.plan3 .f label{font-size:11px;font-weight:normal;color:var(--muted)}
+.plan3 .f input,.plan3 .f textarea{padding:6px 8px;font-size:12.5px;background:#fff}
+.flds{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.flds .w2{grid-column:1/-1}
+.fol{border:1px solid var(--line);border-radius:11px;padding:11px 12px;background:#FCFDFE;margin-bottom:9px}
+.fol-hd{font-size:12px;font-weight:bold;color:var(--ink2);margin-bottom:7px;
+  display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.fol-hd em{font-style:normal;font-size:10.5px;color:var(--muted);font-weight:normal}
+.fol .f textarea{background:#fff;min-height:54px}
+.cfgline{margin-top:12px;font-size:12.5px;line-height:1.9;background:#F4F6FA;border-radius:9px;
+  padding:9px 12px;color:var(--ink2)}
+.cfgline b{color:var(--muted);font-size:11.5px}
+@media print{.sdp-bar{display:none!important}.qb.show{display:block!important}.qb-tg{display:none!important}
+  .plans3{grid-template-columns:repeat(3,1fr)}.flds{grid-template-columns:repeat(2,1fr)}}
+
+/* ===== 只读规则块 ===== */
+.rules{background:#F7F4FF;border:1px solid #DDD6FE;border-radius:12px;
+  padding:14px 16px;margin-bottom:16px;font-size:13px;color:#7C3F0C;line-height:1.75}
+.rules b{color:#6D28D9}
+.rules .ln{display:flex;gap:8px;margin-top:6px}
+.rules .ln i{font-style:normal;color:#7C3AED;font-weight:bold;flex:0 0 auto}
+
+/* ===== 底部提示 ===== */
+.tip{background:#1F2937;color:#C9D2DE;border-radius:var(--r);padding:20px 24px;
+  font-size:13.5px;line-height:1.8}
+.tip b{color:#A78BFA}
+.tip code{background:#374151;padding:1px 6px;border-radius:4px;font-size:12.5px;color:#E5E7EB}
+
+/* ===== 响应式 ===== */
+@media(max-width:1080px){
+  .grid,.grid.four{grid-template-columns:repeat(2,1fr)}
+  .row .grid{grid-template-columns:repeat(2,1fr)}
+  .dims{grid-template-columns:repeat(3,1fr)}
+}
+@media(max-width:900px){
+  .topbar-in{flex-wrap:wrap;padding:10px 16px;gap:10px}
+  .prog-wrap{order:3;width:100%;flex-basis:100%}
+  .actions{margin-left:auto}
+}
+@media(max-width:700px){
+  .layout{grid-template-columns:1fr;padding:18px 14px 60px}
+  .side{position:static;order:-1}
+  .side a{display:inline-flex;margin:0 6px 6px 0;padding:6px 10px;font-size:12.5px}
+  .side a em{display:none}
+  .side-h,.side-foot{display:none}
+  .grid,.grid.two,.grid.four,.row .grid{grid-template-columns:1fr}
+  .dims,.gate .dims{grid-template-columns:1fr 1fr}
+  .plans3{grid-template-columns:1fr}
+  .flds{grid-template-columns:1fr}
+  .mod{padding:20px 18px}
+  .score{width:100%;margin:6px 0 0}
+  .actions{width:100%;justify-content:flex-start}
+  .actions .btn{padding:7px 10px;font-size:12.5px}
+  .save-state{min-width:0;text-align:left}
+}
+@media(max-width:420px){
+  .actions{gap:6px}
+  .actions .btn{padding:6px 9px;font-size:12px}
+}
+
+
+/* ===== 站内推广条（直接访问时出现；被 /ai-fde/course/2 的 iframe 嵌入时隐藏）===== */
+.sdp-bar{display:flex;align-items:center;gap:10px;height:34px;padding:0 16px;
+  background:linear-gradient(90deg,var(--brand-d),var(--brand));color:#fff;
+  font-size:12.5px;line-height:1;white-space:nowrap;overflow:hidden}
+.sdp-bar a{color:#fff}
+.sdp-bar .sdp-back{flex:0 0 auto;font-weight:700;letter-spacing:.3px;opacity:.9}
+.sdp-bar .sdp-back:hover{opacity:1;text-decoration:underline}
+.sdp-bar .sdp-split{flex:0 0 auto;width:1px;height:14px;background:rgba(255,255,255,.35)}
+.sdp-bar .sdp-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:rgba(255,255,255,.86)}
+.sdp-bar .sdp-cta{flex:0 0 auto;font-weight:700;font-size:12px;padding:5px 11px;
+  border-radius:99px;background:#fff;color:var(--brand-d)}
+.sdp-bar .sdp-cta:hover{background:#F5F3FF}
+html.sdp-embedded .sdp-bar{display:none}
+@media(max-width:640px){
+  .sdp-bar{height:32px;padding:0 10px;gap:8px;font-size:11.5px}
+  .sdp-bar .sdp-txt{display:none}
+}
+
+/* ===== 打印 ===== */
+@media print{
+  @page{size:A4;margin:14mm}
+  body{background:#fff;font-size:11pt}
+  .topbar,.side,.mod-tool,.add-row,.row-hd .del,.del-rfq,.tip{display:none!important}
+  .layout{display:block;padding:0;max-width:none}
+  .mod{box-shadow:none;border:1px solid #ccc;page-break-inside:avoid;margin-bottom:10mm;padding:14px}
+  .f input,.f textarea,.f select{background:#fff!important;border:none!important;
+    border-bottom:1px solid #ddd!important;border-radius:0!important;box-shadow:none!important}
+  .grid,.grid.four{grid-template-columns:repeat(3,1fr)}
+  .dims{grid-template-columns:repeat(5,1fr)}
+}
+</style>
+<!-- 被 /ai-fde/course/2 用 iframe 嵌入时隐藏推广条，避免与站内统一导航重复 -->
+<script>if(window.self!==window.top)document.documentElement.classList.add('sdp-embedded');</script>
+</head>
+<body>
+
+<div class="sdp-bar" role="region" aria-label="SkillDepot 导航">
+  <a class="sdp-back" href="/ai-fde">← SkillDepot</a>
+  <span class="sdp-split" aria-hidden="true"></span>
+  <span class="sdp-txt">这张卡能自己填完最好；真填不动，工程师进场替你搭。</span>
+  <a class="sdp-cta" href="/ai-fde#fde-contact">看 FDE 服务 →</a>
+</div>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <b>学员工具卡</b><span>第二堂 · AI 获客</span>
+    </div>
+    <div class="prog-wrap">
+      <div class="prog-bar"><div class="prog-fill" id="pf"></div></div>
+      <div class="prog-txt"><b id="pct">0%</b> · 已完成 <span id="doneCnt">0</span>/7 类</div>
+    </div>
+    <div class="actions">
+      <button class="btn" id="btnMd">导出获客配置包 .md</button>
+      <button class="btn" id="btnJson">备份 .json</button>
+      <button class="btn" id="btnImp">导入</button>
+      <button class="btn" id="btnPrint">打印 / PDF</button>
+      <button class="btn" id="btnClear">清空</button>
+      <span class="save-state" id="saveState">未保存</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="side" id="side">
+    <p class="side-h">填写顺序</p>
+  </nav>
+  <main id="main"></main>
+</div>
+
+<script>
+/* ================= 数据定义 ================= */
+const T = 1;   // text
+const A = 2;   // textarea
+const S = 3;   // select
+
+/* f(k, label, placeholder, type, required, options) */
+const f = (k,label,ph,type,req,opts)=>({k,label,ph,type:type||T,req:req===0?0:1,opts:opts||null});
+
+/* 五维打分选项 1–5 */
+const SCORE_OPTS = [['','—'],['1','1'],['2','2'],['3','3'],['4','4'],['5','5']];
+
+const MODULES = [
+  /* ---------- 01 获客结构 ---------- */
+  {
+    id:'structure', no:'01', title:'获客结构',
+    desc:'先定渠道顺序和钱的分配，再谈每个渠道怎么做。这张填完，后面几张才有依据',
+    fields:[
+      f('shoptype','店型','',S,1,[['','请选择'],['new','新店：先要单'],['old','老店：要池子'],['both','两者都有']]),
+      f('totalbudget','本月获客总预算（$）','8000'),
+      f('leadcost','单条询盘可承受成本（$）','35'),
+      f('split','预算分配（主推 / 测试 / 品牌）','70 / 20 / 10'),
+      f('owner','谁负责回询盘','业务员 2 人，主管兜底'),
+      f('sla','首响时效','工作时段 2 小时内')
+    ],
+    rowsTitle:'四个渠道，按优先级排',
+    rows:[
+      {k:'rfq', t:'RFQ 采购直达', tag:'意向最高', fields:[
+        f('priority','优先级第几','1'),
+        f('budget','本月投入（$）','3000'),
+        f('why','为什么排这个位','30 分钟内能回，先抢')
+      ]},
+      {k:'edm', t:'EDM 邮件', tag:'成本最低', fields:[
+        f('priority','优先级第几','2'),
+        f('budget','本月投入（$）','800'),
+        f('why','为什么排这个位','唤醒沉睡客户，几乎零成本')
+      ]},
+      {k:'ads', t:'全站推', tag:'付费流量', fields:[
+        f('priority','优先级第几','3'),
+        f('budget','本月投入（$）','4000'),
+        f('why','为什么排这个位','有承接力以后才放大')
+      ]},
+      {k:'social', t:'社媒', tag:'慢资产', fields:[
+        f('priority','优先级第几','4'),
+        f('budget','本月投入（$）','200'),
+        f('why','为什么排这个位','90 天才见效果，先攒素材')
+      ]}
+    ]
+  },
+
+  /* ---------- 02 RFQ 报价 ---------- */
+  {
+    id:'rfq', no:'02', title:'RFQ 报价',
+    desc:'准入七条先筛掉不该报的，再五维打分决定抢不抢；抢的那条用三段式 + 三档报，不用一个价',
+    custom:'rfq'
+  },
+
+  /* ---------- 04 EDM 七封 ---------- */
+  {
+    id:'edm', no:'03', title:'EDM 七封序列',
+    desc:'破冰 3 + 唤醒 2 + 复购 2。主题行不超过 8 个词，手机上一行不被截断',
+    rules:[
+      '不买名单 —— 买来的名单打开率低、投诉率高，域名进黑名单一次，以后你自己发什么都进垃圾箱',
+      '必带退订 —— 每封都要有退订方式且真的执行，写「回复 TD 退订」也算',
+      '频率封顶 —— 同一客户每月不超过 2 封，促销季也一样',
+      '写清身份 —— 公司全称、地址、联系方式写在签名里'
+    ],
+    rowsTitle:'七封，按场景与天数排',
+    rows:[
+      {k:'e1', t:'破冰 1 · D0', tag:'价值证明', fields:[
+        f('subj','主题行','3 new legging fabrics for your SS27 line'),
+        f('body','正文要点','产线、认证、一个同类案例'),
+        f('cta','CTA','回一封拿色卡')
+      ]},
+      {k:'e2', t:'破冰 2 · D3', tag:'降低门槛', fields:[
+        f('subj','主题行','Sample in 7 days, 2 pcs free'),
+        f('body','正文要点','样品政策、起订量、打样周期'),
+        f('cta','CTA','点这里寄样')
+      ]},
+      {k:'e3', t:'破冰 3 · D7', tag:'给入口', fields:[
+        f('subj','主题行','Your 500-pc order: 4 days faster from Ningbo'),
+        f('body','正文要点','报价单或目录页链接'),
+        f('cta','CTA','下载报价单')
+      ]},
+      {k:'e4', t:'唤醒 1 · D0', tag:'说一个变化', fields:[
+        f('subj','主题行','OEKO-TEX renewed — valid through 2028'),
+        f('body','正文要点','新色、新价、新认证，二选一讲透'),
+        f('cta','CTA','看新色卡')
+      ]},
+      {k:'e5', t:'唤醒 2 · D5', tag:'给期限', fields:[
+        f('subj','主题行','This dye lot holds until Nov 30'),
+        f('body','正文要点','这批次留到哪天，然后收尾'),
+        f('cta','CTA','回复保留')
+      ]},
+      {k:'e6', t:'复购 1 · D0', tag:'下一季趋势', fields:[
+        f('subj','主题行','SS27: what your buyers will ask for'),
+        f('body','正文要点','他要开发什么，你已备好'),
+        f('cta','CTA','约 15 分钟看版')
+      ]},
+      {k:'e7', t:'复购 2 · D10', tag:'返单条件', fields:[
+        f('subj','主题行','Reorder: rebate from 1,000 pcs'),
+        f('body','正文要点','达量返点或免打样费'),
+        f('cta','CTA','算我的返点')
+      ]}
+    ]
+  },
+
+  /* ---------- 05 全站推配置单 ---------- */
+  {
+    id:'ads', no:'04', title:'全站推配置单',
+    desc:'这张单填完再开户。没填就投，等于把钱交给系统替你猜你要什么客户',
+    fields:[
+      f('goal','推广目标','',S,1,[['','请选择'],['inquiry','询盘（新店）'],['order','成交（老店）']]),
+      f('sku','主推品（最多 5 个 SKU）','YG-P01-BLK / YG-P03-GRY'),
+      f('daily','日预算（$）','300'),
+      f('market','目标市场（2–3 国）','美国 / 德国'),
+      f('hours','投放时段','客户当地 9:00–18:00，按目的国时差倒推'),
+      f('creative','创意素材','主图 + 15 秒短视频（用「产品细节」类）'),
+      f('kpi','看板口径','点击率 / 询盘数 / 单条成本，其余都是噪音'),
+      f('window','观察窗口','14 天或 100 次点击，中途不调'),
+      f('stop','止损线','单条询盘成本 > $60 连跑 7 天 → 停投改素材')
+    ],
+    rowsTitle:'投放前四项诊断：有一项不过关，预算加倍也买不来询盘',
+    rows:[
+      {k:'d1', t:'① 商品力', tag:'曝光再多也没人点', fields:[
+        f('check','自检','主图点击率高过同行？详情页有 3 张实拍？有评价？'),
+        f('st','结论','',S,1,[['','待查'],['pass','过关'],['fix','要先修']])
+      ]},
+      {k:'d2', t:'② 价格带', tag:'点进来也走', fields:[
+        f('check','自检','在同类里排第几档？比最低价高多少？贵出来的部分客户看得见吗？'),
+        f('st','结论','',S,1,[['','待查'],['pass','过关'],['fix','要先修']])
+      ]},
+      {k:'d3', t:'③ 承接力', tag:'来单也接不住', fields:[
+        f('check','自检','库存够撑 30 天？交期写清楚？样品能否 7 天寄出？'),
+        f('st','结论','',S,1,[['','待查'],['pass','过关'],['fix','要先修']])
+      ]},
+      {k:'d4', t:'④ 市场', tag:'投了也是无效曝光', fields:[
+        f('check','自检','这个国家有过真实询盘？认证齐全？时差怎么回？'),
+        f('st','结论','',S,1,[['','待查'],['pass','过关'],['fix','要先修']])
+      ]}
+    ]
+  },
+
+  /* ---------- 06 归因自检 ---------- */
+  {
+    id:'attr', no:'05', title:'效果差的归因顺序',
+    desc:'从上往下查，不要一上来调预算；一次只改一个变量，否则你不知道是哪一个起了作用',
+    rowsTitle:'四层，按顺序排查',
+    rows:[
+      {k:'a1', t:'① 主图点击率', tag:'先改素材，别动钱', fields:[
+        f('read','当前读数','点击率 0.8%，同行 1.4%'),
+        f('st','是否正常','',S,1,[['','待查'],['ok','正常'],['bad','异常']]),
+        f('fix','要改什么','换主图第一张，突出面料细节')
+      ]},
+      {k:'a2', t:'② 详情页停留', tag:'改首屏与参数表', fields:[
+        f('read','当前读数','平均停留 12 秒'),
+        f('st','是否正常','',S,1,[['','待查'],['ok','正常'],['bad','异常']]),
+        f('fix','要改什么','首屏直接回答「能不能做我的单」')
+      ]},
+      {k:'a3', t:'③ 价格竞争力', tag:'调价格带或强化卖点', fields:[
+        f('read','当前读数','同档位比最低价高 18%'),
+        f('st','是否正常','',S,1,[['','待查'],['ok','正常'],['bad','异常']]),
+        f('fix','要改什么','把「贵在哪」写进首屏，或拆一档低价版')
+      ]},
+      {k:'a4', t:'④ 投放设置', tag:'最后才调这里', fields:[
+        f('read','当前读数','市场 3 个 / 时段 8 小时'),
+        f('st','是否正常','',S,1,[['','待查'],['ok','正常'],['bad','异常']]),
+        f('fix','要改什么','前三项都正常才动这里')
+      ]}
+    ]
+  },
+
+  /* ---------- 07 社媒 90 天 ---------- */
+  {
+    id:'social', no:'06', title:'社媒 90 天节奏',
+    desc:'先攒素材，再谈流量。四类各拍 10 条 = 40 条素材库，每周发 2–3 条能撑四个月',
+    fields:[
+      f('p1','平台 1 + 为什么','LinkedIn：北美 B2B 采购在看供应商'),
+      f('p2','平台 2 + 为什么','YouTube：长尾搜索最值钱，一条能用两年'),
+      f('freq','发布频次','一周 2–3 条，连续 90 天不断更')
+    ],
+    rowsTitle:'内容四类，各拍 10 条',
+    rows:[
+      {k:'c1', t:'① 工厂实力', tag:'你不是贸易商', fields:[
+        f('n','已拍条数','0'),
+        f('note','拍到什么','产线、验厂、产能、质检台')
+      ]},
+      {k:'c2', t:'② 产品细节', tag:'参数是真的', fields:[
+        f('n','已拍条数','0'),
+        f('note','拍到什么','面料拉伸、缝线特写、水洗前后对比')
+      ]},
+      {k:'c3', t:'③ 使用场景', tag:'帮他卖给终端', fields:[
+        f('n','已拍条数','0'),
+        f('note','拍到什么','瑜伽馆、健身房、户外')
+      ]},
+      {k:'c4', t:'④ 客户见证', tag:'须获授权', fields:[
+        f('n','已拍条数','0'),
+        f('note','拍到什么','贴牌成品、包装出货、展会合影')
+      ]}
+    ],
+    tail:[
+      f('r1','第 1–30 天：只拍不发','四类各 10 条，横竖版各存一份。目标不是好看，是够用'),
+      f('r2','第 31–60 天：定格式再发','固定开头、固定字幕样式、固定 CTA，让客户刷三条就记住你'),
+      f('r3','第 61–90 天：加语言、加渠道','把最好的 10 条配字幕转英 / 西 / 阿语，铺到第二个平台')
+    ]
+  },
+
+  /* ---------- 08 产出物验收 ---------- */
+  {
+    id:'done', no:'07', title:'产出物验收',
+    desc:'三样齐了，第三堂才讲得下去 —— 回复策略要用这份报价单，PI 要用配置单里的主推品和阶梯价',
+    custom:'done'
+  }
+];
+
+/* ================= 状态 ================= */
+const KEY = 'xhj_lesson2_tool_v1';
+let state = load();
+
+function rfqBlank(){
+  return {
+    no:'',
+    /* 准入（技能规则 1–7） */
+    g_time:'', g_grade:'', g_area:'', g_attach:'', g_qual:'',
+    /* 五维打分 */
+    cat:'', qty:'', mkt:'', buyer:'', time:'',
+    act:'',
+    /* 三段式 */
+    seg1:'', seg3:'',
+    pa_desc:'', pa_moq:'', pa_price:'', pa_lead:'', pa_en:'',
+    pb_desc:'', pb_moq:'', pb_price:'', pb_lead:'', pb_en:'',
+    pc_desc:'', pc_moq:'', pc_price:'', pc_lead:'', pc_en:'',
+    /* 报价表单字段 */
+    fname:'', fdetail:'', fmsg:'', fpay:'', fqty:'', fprice:'',
+    /* 跟进话术 */
+    fol1:'', fol2:'', fol3:'',
+    open:false
+  };
+}
+function rfqCfgBlank(){
+  return {terms:'FOB', port:'广州（Shekou）', validity:'出方案当日 + 30 天',
+    rate:'', currency:'USD', unit:'Pieces', pay:'T/T 30% 定金 + 70% 见提单'};
+}
+function blank(){
+  const s = {};
+  MODULES.forEach(m=>{
+    if(m.custom==='rfq'){
+      s.rfq = [rfqBlank()];
+      s.rfqcfg = rfqCfgBlank();
+      return;
+    }
+    if(m.custom==='done'){ s.done = {d1:'',d2:'',d3:'',note:'',h1:'',h2:'',h3:''}; return; }
+    s[m.id] = {};
+    (m.fields||[]).forEach(x=>s[m.id][x.k]='');
+    (m.rows||[]).forEach(r=>r.fields.forEach(x=>s[m.id][r.k+'.'+x.k]=''));
+    if(m.tail) m.tail.forEach(x=>s[m.id][x.k]='');
+  });
+  return s;
+}
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(!raw) return blank();
+    const s = JSON.parse(raw);
+    const b = blank();
+    Object.keys(b).forEach(k=>{
+      if(k==='rfq'){
+        s.rfq = (Array.isArray(s.rfq) && s.rfq.length) ? s.rfq.map(o=>Object.assign(rfqBlank(),o)) : b.rfq;
+      } else if(k==='rfqcfg'){
+        s.rfqcfg = Object.assign(b.rfqcfg, s.rfqcfg||{});
+      } else if(k==='done'){
+        s.done = Object.assign(b.done, s.done||{});
+      } else {
+        s[k] = Object.assign(b[k], s[k]||{});
+      }
+    });
+    return s;
+  }catch(e){ return blank(); }
+}
+
+let saveTimer=null, dirty=false;
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(()=>{
+    try{
+      localStorage.setItem(KEY, JSON.stringify(state));
+      const d = new Date();
+      document.getElementById('saveState').textContent =
+        '已保存 ' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+      dirty = false;
+    }catch(e){
+      document.getElementById('saveState').textContent = '保存失败';
+    }
+  }, 500);
+}
+window.addEventListener('beforeunload', e=>{
+  if(dirty){ e.preventDefault(); e.returnValue=''; }
+});
+
+/* ================= 渲染 ================= */
+const main = document.getElementById('main');
+const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+function fieldHtml(mid, storeKey, fd, idx){
+  const v = (idx!=null ? (state[mid][idx]||{})[fd.k] : state[mid][storeKey]) || '';
+  const cls = 'f' + (String(v).trim()?' filled':'');
+  const attrs = `data-mod="${mid}" data-k="${esc(storeKey)}"${idx!=null?` data-idx="${idx}"`:''}`;
+  const req = fd.req ? '<span class="req">*</span>' : '';
+
+  if(fd.type===S){
+    const opts = (fd.opts||[]).map(([val,label])=>
+      `<option value="${esc(val)}"${String(v)===val?' selected':''}>${esc(label)}</option>`).join('');
+    return `<div class="${cls}"><label>${esc(fd.label)}${req}</label>
+      <select ${attrs}>${opts}</select></div>`;
+  }
+  if(fd.type===A){
+    return `<div class="${cls}"><label>${esc(fd.label)}${req}</label>
+      <textarea ${attrs} rows="3" placeholder="${esc(fd.ph)}">${esc(v)}</textarea></div>`;
+  }
+  return `<div class="${cls}"><label>${esc(fd.label)}${req}</label>
+    <input ${attrs} type="text" placeholder="${esc(fd.ph)}" value="${esc(v)}"></div>`;
+}
+
+function rulesHtml(m){
+  if(!m.rules) return '';
+  return `<div class="rules"><b>先记住这几条，填的时候别踩：</b>
+    ${m.rules.map((r,i)=>`<div class="ln"><i>${i+1}</i><span>${esc(r)}</span></div>`).join('')}
+  </div>`;
+}
+
+function rowHtml(m, r){
+  const cells = r.fields.map(x=>fieldHtml(m.id, r.k+'.'+x.k, x)).join('');
+  /* 行内字段必须走栅格：2 个用两列，3 个及以上用三列。漏掉 class 会退化成单列堆叠 */
+  const cols = r.fields.length===2 ? 'grid two' : 'grid';
+  return `<div class="row">
+    <div class="row-hd"><b>${esc(r.t)}</b>${r.tag?`<em class="tag">${esc(r.tag)}</em>`:''}</div>
+    <div class="${cols}">${cells}</div>
+  </div>`;
+}
+
+function modHtml(m){
+  let body = rulesHtml(m);
+  if(m.fields){
+    const wide = m.fields.some(x=>x.type===A);
+    body += `<div class="grid">` +
+      m.fields.map(x=>{
+        const h = fieldHtml(m.id, x.k, x);
+        return x.type===A ? h.replace('class="f','class="f wide') : h;
+      }).join('') + `</div>`;
+  }
+  if(m.rows){
+    body += `<div style="height:6px"></div>`;
+    if(m.rowsTitle) body += `<div style="font-size:13px;color:var(--muted);margin:14px 0 10px">${esc(m.rowsTitle)}</div>`;
+    body += `<div class="rows">` + m.rows.map(r=>rowHtml(m,r)).join('') + `</div>`;
+  }
+  if(m.tail){
+    body += `<div style="font-size:13px;color:var(--muted);margin:18px 0 10px">90 天三段节奏</div>`;
+    body += `<div class="grid">` + m.tail.map(x=>fieldHtml(m.id, x.k, x)).join('') + `</div>`;
+  }
+  return `<section class="mod" id="m-${m.id}">
+    <div class="mod-hd">
+      <div class="mod-no">${m.no}</div>
+      <div class="mod-t"><h2>${esc(m.title)}</h2><p>${esc(m.desc)}</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="${m.id}">复制本模块 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>${body}
+  </section>`;
+}
+
+/* ---------- RFQ 报价：准入 + 五维打分 + 三段式 + 表单 + 跟进 ---------- */
+const DIMS = [['cat','类目匹配'],['qty','量与价'],['mkt','市场与认证'],['buyer','买家质量'],['time','时间窗口']];
+
+/* 准入五闸（技能规则 1–7 的压缩版）：命中 bad 即淘汰 */
+const GATES = [
+  {k:'g_time', label:'发布时间', short:'超 6 小时',
+   opts:[['','—'],['ok','≤6 小时'],['bad','>6 小时']], bad:['bad']},
+  {k:'g_grade', label:'商机等级', short:'等级不符',
+   opts:[['','—'],['sel','行业甄选'],['gm','金 / 银牌'],['cu','铜牌·今日登录'],
+         ['none','无等级（替补）'],['bad','铜牌·今日未登录']], bad:['bad']},
+  {k:'g_area', label:'地区', short:'地区不符',
+   opts:[['','—'],['ok','欧美 / 日韩 / 澳新'],['l4','其他地区但 L4'],['bad','其他地区']], bad:['bad']},
+  {k:'g_attach', label:'附件', short:'附件无效',
+   opts:[['','—'],['ok','产品图 / 规格书'],['none','无附件（不淘汰）'],['bad','客户照片 / 名片']], bad:['bad']},
+  {k:'g_qual', label:'需求质量', short:'劣质询盘',
+   opts:[['','—'],['a','A 级：需求 + 场景'],['b','B 级：仅参数'],
+         ['bad','模板 / 清仓 / 仅感兴趣']], bad:['bad']}
+];
+
+const PLAN_KEYS = [['A','按他说的做','最易成交',''],['B','少一点，便宜一点','接住只谈价的','hi'],['C','快一点，贵一点','毛利最高','']];
+
+function rfqScore(row){
+  let sum=0, n=0;
+  DIMS.forEach(([k])=>{
+    const v = parseInt(row[k],10);
+    if(!isNaN(v)){ sum+=v; n++; }
+  });
+  return {sum, n,
+    badge: n<5 ? '' : sum>=18?'hot':sum>=12?'std':'no',
+    label: n<5 ? (n? '待补' : '未打分') : sum>=18?'必抢':sum>=12?'标准处理':'不抢'};
+}
+
+function gateOf(r){
+  const miss=[]; let unfilled=0;
+  GATES.forEach(g=>{
+    const v = r[g.k]||'';
+    if(!v) unfilled++;
+    else if(g.bad.includes(v)) miss.push(g.short);
+  });
+  if(miss.length) return {state:'dead', label:'淘汰', why:miss.join('、'), unfilled};
+  if(unfilled) return {state:'wait', label:'待补 '+unfilled, why:'准入未填完', unfilled};
+  return {state:'pass', label:'通过', why:'', unfilled};
+}
+
+function verdictText(gt, sc){
+  if(gt.state==='dead')
+    return `准入淘汰（${gt.why}）—— 不出报价。转 EDM 破冰第 1 封慢养，三个月后他自己带参数再来，重判一次。`;
+  if(gt.state==='wait')
+    return `准入还有 ${gt.unfilled} 项没填，填完才进打分 —— 顺序不能反，先筛后打分。`;
+  if(sc.n<5) return `准入通过，但五维还差 ${5-sc.n} 维。打完才出总分。`;
+  if(sc.sum>=18) return `必抢 · ${sc.sum}/25 —— 2 小时内出三段式报价 + 一个必须客户回答的问题；附件给 3 张实拍 + 1 份证书。`;
+  if(sc.sum>=12) return `标准处理 · ${sc.sum}/25 —— 24 小时内出三段式，A / B 两档够用，不主动上 C 档。`;
+  return `不抢 · ${sc.sum}/25 —— 不出报价，转 EDM 慢养，把时间留给 ≥18 的。`;
+}
+
+/* rfq 内统一字段渲染（不走 fieldHtml，因为需要 hint 与小尺寸） */
+function fld(i, key, label, ph, type, opts, hint, wide){
+  const v = state.rfq[i][key] || '';
+  const cls = 'f' + (String(v).trim()?' filled':'') + (wide?' w2':'') + (type==='area'?' wide':'');
+  const attrs = `data-mod="rfq" data-k="${key}" data-idx="${i}"`;
+  let ctl;
+  if(type==='sel'){
+    ctl = `<select ${attrs}>` + (opts||[]).map(([val,lab])=>
+      `<option value="${esc(val)}"${String(v)===val?' selected':''}>${esc(lab)}</option>`).join('') + '</select>';
+  } else if(type==='area'){
+    ctl = `<textarea ${attrs} rows="3" placeholder="${esc(ph||'')}">${esc(v)}</textarea>`;
+  } else {
+    ctl = `<input ${attrs} type="text" placeholder="${esc(ph||'')}" value="${esc(v)}">`;
+  }
+  return `<div class="${cls}">${label?`<label>${esc(label)}</label>`:''}${ctl}` +
+    (hint?`<div class="hint">${hint}</div>`:'') + '</div>';
+}
+
+function cfgFld(key, label, ph, hint){
+  const v = state.rfqcfg[key] || '';
+  return `<div class="f"><label>${esc(label)}</label>
+    <input data-mod="rfqcfg" data-k="${key}" type="text" placeholder="${esc(ph||'')}" value="${esc(v)}">
+    ${hint?`<div class="hint">${hint}</div>`:''}</div>`;
+}
+
+function planHtml(i, pk, name, sub, tag, cls){
+  const pre = 'p'+pk.toLowerCase()+'_';
+  return `<div class="plan3 ${cls}">
+    <div class="plan3-hd">方案 ${pk} · ${name}<em>${tag}</em></div>
+    ${fld(i, pre+'desc', '做法', sub, 'area')}
+    ${fld(i, pre+'moq', 'MOQ', '200')}
+    ${fld(i, pre+'price', 'FOB', 'USD 6.80')}
+    ${fld(i, pre+'lead', '交期', '25 天')}
+    ${fld(i, pre+'en', '买家语种一句', 'As specified — USD 6.80 FOB, MOQ 200, 25 days.', 'area')}
+  </div>`;
+}
+
+function rfqItem(r, i){
+  const gt = gateOf(r), sc = rfqScore(r);
+  const ready = gt.state==='pass' && sc.n===5 && sc.sum>=12;
+  const dead = gt.state==='dead';
+  const gateSel = GATES.map(g=>
+    fld(i, g.k, g.label, '', 'sel', g.opts)).join('');
+  const dimSel = DIMS.map(([k,label])=>{
+    const opts = SCORE_OPTS.map(([v,l])=>[v,l]);
+    return fld(i, k, label, '', 'sel', opts);
+  }).join('');
+  const cfg = state.rfqcfg;
+
+  return `<div class="rfq" data-rfq="${i}">
+    <div class="rfq-top">
+      <b>RFQ ${i+1}</b>
+      <input data-mod="rfq" data-k="no" data-idx="${i}" type="text"
+        placeholder="RFQ 编号 / 买家名" value="${esc(r.no||'')}">
+      <div class="score">
+        <span class="n" data-score="${i}">${sc.n?sc.sum:'—'}</span>
+        <span class="badge ${dead?'no':sc.badge}" data-badge="${i}">${dead?'淘汰':sc.label}</span>
+      </div>
+      ${state.rfq.length>1?`<button class="del-rfq" data-delrfq="${i}">删除</button>`:''}
+    </div>
+
+    <div class="gate">
+      <div class="gate-hd"><b>① 准入 · 规则 1–7 合并成 5 项</b>
+        <span class="g ${gt.state}" data-gate="${i}">${gt.label}</span></div>
+      <div class="dims">${gateSel}</div>
+    </div>
+
+    <div class="gate" style="background:#fff;border-style:solid">
+      <div class="gate-hd"><b>② 五维打分</b>
+        <span class="g">≥18 必抢 · 12–17 标准 · ≤11 不抢</span></div>
+      <div class="dims">${dimSel}</div>
+    </div>
+
+    <div class="verdict ${dead?'dead':''}" data-verdict="${i}">
+      <b>下一步</b><span>${esc(verdictText(gt,sc))}</span></div>
+
+    <button class="qb-tg" data-qbtg="${i}">
+      ${ready?'展开报价详情：三段式 / A·B·C / 表单字段 / 跟进话术':'⬜ 报价详情 —— 先过准入 + 打分 ≥12'}
+      <i>${r.open?'收起':'展开'}</i></button>
+
+    <div class="qb ${ready&&r.open?'show':''}" data-qb="${i}">
+      <div class="qsub">第 1 段 · 确认需求<em>一句话复述他的条件，不加卖点</em></div>
+      ${fld(i,'seg1','','1,500 pcs high-waist leggings, US, July launch, OEKO-TEX, target USD 6.5 FOB — correct me if I missed anything.','area',null,'买家语种。参数写错一个，客户就知道你没读需求。')}
+
+      <div class="qsub">第 2 段 · 给方案<em>2–3 个各差一档，让他做选择题不做判断题</em></div>
+      <div class="plans3">${PLAN_KEYS.map(([pk,nm,tg,cl])=>{
+        const sub = pk==='A' ? '现有版型，完全符合描述'
+          : pk==='B' ? '减一道工艺 / 简化包装' : '现货色，不加染色排期';
+        return planHtml(i,pk,nm,sub,tg,cl);
+      }).join('')}</div>
+
+      <div class="qsub">第 3 段 · 定下一步<em>一个动作 + 一个时间点 + 一个问题</em></div>
+      ${fld(i,'seg3','','Reply A, B or C and I will send the PI within 48 hours. One question: is July 5 the cargo-ready date?','area',null,'必须有「回 A/B/C，我 48 小时内出 PI」这句，否则沉默会一直沉默。')}
+      ${fld(i,'act','必问问题（他必须回答的一个）','7 月 5 日是开船日还是到仓日？','text',null,'问一个只有他能答、且答案会改变你报价的问题。')}
+
+      <div class="qsub">报价表单字段<em>字段值用买家语种，中文只作对照</em></div>
+      <div class="flds">
+        ${fld(i,'fname','* 产品名称','Eco-Friendly High-Waist Yoga Leggings — OEKO-TEX 100','text',null,'突出认证 / 功能 / 关键工艺，别只写 Leggings。')}
+        ${fld(i,'fqty','* 订购数量','1,500 pcs','text',null,'RFQ 原文直取，不取整。')}
+        ${fld(i,'fdetail','* 产品细节','面料 240gsm，78% 再生尼龙 + 22% 氨纶，四向弹力，XS–XL 六色，OEKO-TEX 100，交期 25 天','area',null,'只写他问到或能验证的参数，不堆无关卖点。',true)}
+        ${fld(i,'fmsg','* 给买家的消息','Hi Sarah, 1,500 pcs, OEKO-TEX 100 — three options below: A) as specified...','area',null,'三段式压成四行：他的条件 → A/B/C → 回哪档我出 PI。不写公司简介。',true)}
+        ${fld(i,'fpay','* 付款方式','T/T 30% 定金 + 70% 见提单','text',null,'正文有偏好照抄；没有才默认 T/T，并确认店铺支持。')}
+        ${fld(i,'fprice','* 产品单价','见方案 A / B / C','text',null,`报价汇率 = 当日中间价 − 0.2；本单汇率 <b>${esc(cfg.rate||'待填')}</b>。`)}
+      </div>
+      <div class="cfgline">
+        <b>交易条件继承全局参数：</b>
+        装运条款 <b>${esc(cfg.terms||'—')}</b> · 港口 <b>${esc(cfg.port||'—')}</b> ·
+        有效期 <b>${esc(cfg.validity||'—')}</b> · 货币 / 单位 <b>${esc(cfg.currency||'—')} / ${esc(cfg.unit||'—')}</b>
+      </div>
+
+      <div class="qsub">跟进话术 · 三段<em>每段都能直接复制发送</em></div>
+      <div class="fol">
+        <div class="fol-hd">阶段 1 · 报价后 24 小时内<em>补一条他没问但有用的信息，结尾只问一个动作</em></div>
+        ${fld(i,'fol1','','Hi Sarah, one more thing — the 240gsm fabric has been tested 40 washes without pilling, and we run this exact style for a Canadian brand doing 8,000 pcs a year.','area')}
+      </div>
+      <div class="fol">
+        <div class="fol-hd">阶段 2 · 第 3 天<em>已读未回：给样品策略 + 工厂实拍，不催单</em></div>
+        ${fld(i,'fol2','','Here are two things that usually decide it: our OEKO-TEX certificate number and a 15-second video of the line running this style. No need to reply if timing is not right.','area')}
+      </div>
+      <div class="fol">
+        <div class="fol-hd">阶段 3 · 议价<em>肯定 → 拆价格构成 → 有条件的让步</em></div>
+        ${fld(i,'fol3','','Here is how USD 6.80 breaks down: fabric 3.10, labour 1.45, certification 0.25, packaging 0.35, margin 1.65. At 500 pcs I can move to USD 6.25.','area')}
+      </div>
+    </div>
+  </div>`;
+}
+
+function rfqHtml(){
+  const m = MODULES.find(x=>x.id==='rfq');
+  return `<section class="mod" id="m-rfq">
+    <div class="mod-hd">
+      <div class="mod-no">${m.no}</div>
+      <div class="mod-t"><h2>${esc(m.title)}</h2><p>${esc(m.desc)}</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="rfq">复制报价单 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+
+    <div class="rules"><b>口径三层，顺序不能反：</b>
+      <div class="ln"><i>准入</i><span>规则 1–7 硬筛：超过 6 小时、地区不符、铜牌不活跃、附件是名片、模板询盘 —— 任一命中直接淘汰，不进打分。</span></div>
+      <div class="ln"><i>打分</i><span>五维各 1–5 分：类目匹配 / 量与价 / 市场与认证 / 买家质量 / 时间窗口。总分 ≥18 必抢、12–17 标准、≤11 不抢。</span></div>
+      <div class="ln"><i>报价</i><span>确认需求 → A/B/C 三档（各差一个变量）→ 定下一步。三条禁忌：先自我介绍、只报一个价、等客户联系你。</span></div>
+    </div>
+
+    <div class="qsub">全局报价参数<em>改一次，所有 RFQ 同步</em></div>
+    <div class="grid">
+      ${cfgFld('terms','装运条款','FOB','默认 FOB；客户给了目的港再报 CIF / DDP。')}
+      ${cfgFld('port','港口','广州（Shekou）','写实际出货港，不写城市名。')}
+      ${cfgFld('validity','报价有效期','出方案当日 + 30 天','写具体日期，不写「长期有效」。')}
+      ${cfgFld('rate','报价汇率（USD→CNY）','填今日中间价 − 0.2，如 6.90','折算单价用这个数。别用记忆里的旧汇率。')}
+      ${cfgFld('currency','货币单位','USD','固定 USD，不按客户国别换。')}
+      ${cfgFld('unit','数量单位','Pieces','按 RFQ 原文；异常就修正为件 / 套 / 箱。')}
+      ${cfgFld('pay','默认付款方式','T/T 30% 定金 + 70% 见提单','RFQ 有偏好时以正文为准。')}
+    </div>
+
+    <div style="font-size:13px;color:var(--muted);margin:20px 0 10px">先筛准入，再打分，只给 ≥12 的写完整报价。今天至少要过 5 条，用下面按钮往下加。</div>
+    <div class="rows" style="gap:0">${state.rfq.map((r,i)=>rfqItem(r,i)).join('')}</div>
+    <button class="add-row" id="addRfq">＋ 新增一条 RFQ</button>
+  </section>`;
+}
+
+/* 局部刷新：只改判定与显示，不重渲染（否则输入框失焦） */
+function refreshRfq(i){
+  const r = state.rfq[i];
+  if(!r) return;
+  const gt = gateOf(r), sc = rfqScore(r);
+  const ready = gt.state==='pass' && sc.n===5 && sc.sum>=12;
+  const dead = gt.state==='dead';
+
+  const n = document.querySelector('[data-score="'+i+'"]');
+  if(n) n.textContent = sc.n?sc.sum:'—';
+  const b = document.querySelector('[data-badge="'+i+'"]');
+  if(b){ b.textContent = dead?'淘汰':sc.label; b.className = 'badge ' + (dead?'no':sc.badge); }
+  const g = document.querySelector('[data-gate="'+i+'"]');
+  if(g){ g.textContent = gt.label; g.className = 'g ' + gt.state; }
+  const v = document.querySelector('[data-verdict="'+i+'"]');
+  if(v){
+    v.classList.toggle('dead', dead);
+    const sp = v.querySelector('span');
+    if(sp) sp.textContent = verdictText(gt,sc);
+  }
+  const qb = document.querySelector('[data-qb="'+i+'"]');
+  if(qb) qb.classList.toggle('show', ready && !!r.open);
+  const tg = document.querySelector('[data-qbtg="'+i+'"]');
+  if(tg){
+    tg.innerHTML = (ready
+      ? '展开报价详情：三段式 / A·B·C / 表单字段 / 跟进话术'
+      : '⬜ 报价详情 —— 先过准入 + 打分 ≥12')
+      + `<i>${ready ? (r.open ? '收起' : '展开') : ''}</i>`;
+  }
+}
+
+/* ---------- 产出物验收 ---------- */
+function doneHtml(){
+  const m = MODULES.find(x=>x.id==='done');
+  const items = [
+    ['d1','RFQ 报价单','准入过完 + 打分 ≥12 的那条，A/B/C 与话术写全'],
+    ['d2','七封 EDM 序列','破冰 3 + 唤醒 2 + 复购 2，主题行与 CTA 齐全'],
+    ['d3','全站推配置单','七字段填满 + 一条观察指标 + 一条止损线']
+  ];
+  const rows = items.map(([k,t,d])=>{
+    const v = state.done[k]||'';
+    const cls = v==='done'?'pass':'';
+    return `<div class="row"><div class="row-hd"><b>${esc(t)}</b>
+      <em class="tag">${esc(d)}</em></div>
+      <div class="grid two">
+        <div class="f"><label>状态</label>
+          <select class="qa-sel ${cls}" data-mod="done" data-k="${k}">
+            <option value=""${v===''?' selected':''}>未完成</option>
+            <option value="done"${v==='done'?' selected':''}>已完成</option>
+          </select></div>
+      </div></div>`;
+  }).join('');
+
+  const jobs = [
+    ['h1','作业 1 · 10 条 RFQ 先过准入，再打分，只对 3 条写完整报价','记录回复率'],
+    ['h2','作业 2 · 七封 EDM 发完第一组','记录打开率与回信数'],
+    ['h3','作业 3 · 按配置单投满 14 天，只调一个变量','记下结论']
+  ];
+  return `<section class="mod" id="m-done">
+    <div class="mod-hd">
+      <div class="mod-no">${m.no}</div>
+      <div class="mod-t"><h2>${esc(m.title)}</h2><p>${esc(m.desc)}</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="done">复制验收记录 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+    <div class="rows">${rows}</div>
+    <div style="font-size:13px;color:var(--muted);margin:18px 0 10px">课后 7 天，只做三件事</div>
+    <div class="rows">${jobs.map(([k,t,d])=>`
+      <div class="row"><div class="row-hd"><b>${esc(t)}</b><em class="tag">${esc(d)}</em></div>
+      ${fieldHtml('done', k+'.note', f(k+'.note','结论 / 数字',''), null)}
+    </div>`).join('')}
+    </div>
+    <div style="margin-top:16px">${fieldHtml('done','note',f('note','本堂整体复盘（哪里卡住、下周补什么）','RFQ 打分卡在「买家质量」看不出历史成交，下周补一版背调口径',A,0)).replace('class="f','class="f wide')}</div>
+  </section>`;
+}
+
+function render(){
+  let html='';
+  MODULES.forEach(m=>{
+    if(m.custom==='rfq') html += rfqHtml();
+    else if(m.custom==='done') html += doneHtml();
+    else html += modHtml(m);
+  });
+  html += `<div class="tip">
+    <b>填完怎么用：</b>点右上「导出获客配置包 .md」，得到一份可直接投喂 Accio Work 的文档 ——
+    RFQ 准入与打分口径、A/B/C 三档报价与跟进话术、七封邮件、投放配置单全在里面，第三堂讲回复策略时直接用这份。<br>
+    <b>数据只存在你本机浏览器</b>（localStorage），不上传任何服务器。换电脑请先「备份 .json」。<br>
+    <code>缺的字段写「待补」，别猜</code>——猜出来的预算和成本，系统会照着替你花。
+  </div>`;
+  main.innerHTML = html;
+  renderNav();
+  updateProgress();
+  bindNav();
+}
+
+function renderNav(){
+  const side = document.getElementById('side');
+  const items = MODULES.map(m=>[m.id,m.title]);
+  side.querySelectorAll('a,.side-foot').forEach(a=>a.remove());
+  items.forEach(([id,name],i)=>{
+    const a = document.createElement('a');
+    a.href = '#m-'+id;
+    a.dataset.id = id;
+    a.innerHTML = `<i></i>${esc(name)}<em>${String(i+1).padStart(2,'0')}</em>`;
+    side.appendChild(a);
+  });
+  const foot = document.createElement('div');
+  foot.className='side-foot';
+  foot.innerHTML = '「*」为必填。填不完就写「待补」，<br>空着比写错更危险。';
+  side.appendChild(foot);
+}
+
+let navBound = false;
+function bindNav(){
+  if(!navBound){
+    window.addEventListener('scroll', highlightNav, {passive:true});
+    window.addEventListener('resize', highlightNav);
+    navBound = true;
+  }
+  highlightNav();
+}
+function highlightNav(){
+  const links = [...document.querySelectorAll('.side a')];
+  const mods = [...document.querySelectorAll('.mod')];
+  if(!links.length || !mods.length) return;
+  let cur = mods[0];
+  for(const m of mods){ if(m.getBoundingClientRect().top <= 140) cur = m; }
+  const id = cur.id.replace('m-','');
+  links.forEach(l=>l.classList.toggle('on', l.dataset.id===id));
+}
+
+/* ================= 输入绑定 ================= */
+main.addEventListener('input', e=>{
+  const t = e.target;
+  const mod = t.dataset.mod;
+  if(!mod) return;
+  const k = t.dataset.k;
+  const idx = t.dataset.idx;
+  const val = t.value;
+
+  if(mod==='rfq'){
+    state.rfq[+idx][k] = val;
+    if(k!=='no' && k!=='seg1' && k!=='seg3' && k!=='act' &&
+       !k.startsWith('p') && !k.startsWith('f') && !k.startsWith('fol')){
+      refreshRfq(+idx);
+    }
+  } else if(mod==='done'){
+    state.done[k] = val;
+    if(t.classList.contains('qa-sel')) t.classList.toggle('pass', val==='done');
+  } else {
+    state[mod][k] = val;
+  }
+
+  const wrap = t.closest('.f');
+  if(wrap) wrap.classList.toggle('filled', String(val).trim().length>0);
+
+  dirty = true;
+  document.getElementById('saveState').textContent = '输入中…';
+  save();
+  updateProgress();
+});
+
+main.addEventListener('change', e=>{
+  if(e.target.dataset.mod){ dirty = true; save(); updateProgress(); }
+});
+
+main.addEventListener('click', e=>{
+  const addRfq = e.target.closest('#addRfq');
+  if(addRfq){
+    if(state.rfq.length>=15){ alert('15 条够了 —— 打分是为了筛，不是为了记满。'); return; }
+    state.rfq.push(rfqBlank()); save(); render();
+    return;
+  }
+  const delRfq = e.target.closest('[data-delrfq]');
+  if(delRfq){
+    const i = +delRfq.dataset.delrfq;
+    if(state.rfq.length<=1) return;
+    if(!confirm('删除 RFQ '+(i+1)+'？该行准入、打分与报价一起删掉。')) return;
+    state.rfq.splice(i,1); save(); render(); return;
+  }
+  const qbtg = e.target.closest('[data-qbtg]');
+  if(qbtg){
+    const i = +qbtg.dataset.qbtg;
+    const r = state.rfq[i];
+    const gt = gateOf(r), sc = rfqScore(r);
+    const ready = gt.state==='pass' && sc.n===5 && sc.sum>=12;
+    if(!ready){
+      const box = document.querySelector('[data-rfq="'+i+'"]');
+      if(box) box.scrollIntoView({behavior:'smooth',block:'center'});
+      return;
+    }
+    r.open = !r.open;
+    save(); refreshRfq(i);
+    return;
+  }
+  const cp = e.target.closest('[data-copy]');
+  if(cp){ copyModule(cp.dataset.copy, cp); return; }
+});
+
+/* ================= 完成度 ================= */
+function modProgress(id){
+  if(id==='rfq'){
+    const need = 5;
+    const filled = state.rfq.filter(r=>
+      GATES.every(g=>r[g.k]) && DIMS.every(([k])=>r[k])).length;
+    return Math.min(1, filled/need);
+  }
+  if(id==='done'){
+    const done = ['d1','d2','d3'].filter(k=>state.done[k]==='done').length;
+    return done/3;
+  }
+  const m = MODULES.find(x=>x.id===id);
+  if(!m) return 0;
+  const keys = [];
+  (m.fields||[]).forEach(x=>keys.push(x.k));
+  (m.rows||[]).forEach(r=>r.fields.forEach(x=>keys.push(r.k+'.'+x.k)));
+  if(m.tail) m.tail.forEach(x=>keys.push(x.k));
+  if(!keys.length) return 0;
+  const filled = keys.filter(k=>String(state[id][k]||'').trim()).length;
+  return filled/keys.length;
+}
+
+function updateProgress(){
+  let sum=0, done=0;
+  MODULES.forEach(m=>{
+    const p = modProgress(m.id);
+    sum += p;
+    if(p>=0.8) done++;
+    const a = document.querySelector('.side a[data-id="'+m.id+'"]');
+    if(a){ a.classList.toggle('done', p>=0.8); a.querySelector('em').textContent = p>=0.8?'✓':Math.round(p*100)+'%'; }
+  });
+  const pct = Math.round(sum/MODULES.length*100);
+  document.getElementById('pf').style.width = pct+'%';
+  document.getElementById('pct').textContent = pct+'%';
+  document.getElementById('doneCnt').textContent = done;
+}
+
+/* ================= 导出 Markdown ================= */
+const V = (mid,k)=> String((state[mid]||{})[k]||'').trim() || '待补';
+
+function mdStructure(){
+  const L=['# 一、获客结构',''];
+  L.push('> 先定顺序和分配，再谈每个渠道怎么做。','');
+  L.push('| 项目 | 内容 |');
+  L.push('|---|---|');
+  L.push('| 店型 | '+V('structure','shoptype')+' |');
+  L.push('| 本月获客总预算 | '+V('structure','totalbudget')+' |');
+  L.push('| 单条询盘可承受成本 | '+V('structure','leadcost')+' |');
+  L.push('| 预算分配（主推/测试/品牌） | '+V('structure','split')+' |');
+  L.push('| 谁负责回询盘 | '+V('structure','owner')+' |');
+  L.push('| 首响时效 | '+V('structure','sla')+' |');
+  L.push('');
+  L.push('### 渠道排序','');
+  L.push('| 渠道 | 优先级 | 本月投入 | 判断依据 |');
+  L.push('|---|---|---|---|');
+  [['rfq','RFQ 采购直达'],['edm','EDM 邮件'],['ads','全站推'],['social','社媒']].forEach(([k,name])=>{
+    L.push('| '+name+' | '+V('structure',k+'.priority')+' | '+V('structure',k+'.budget')+' | '+V('structure',k+'.why')+' |');
+  });
+  L.push('','---','');
+  return L.join('\n');
+}
+
+function mdRfq(){
+  const L=['# 二、RFQ 报价',''];
+  L.push('> 三层口径：准入（规则 1–7）先淘汰不该报的 → 五维打分决定抢不抢（≥18 必抢 / 12–17 标准 / ≤11 不抢）→ 只对 ≥12 的出三段式与 A/B/C 三档，不只报一个价。','');
+  L.push('## 报价参数','');
+  L.push('| 项目 | 值 |');
+  L.push('|---|---|');
+  [['terms','装运条款'],['port','港口'],['validity','报价有效期'],
+   ['rate','报价汇率（USD→CNY）'],['currency','货币单位'],['unit','数量单位'],['pay','默认付款方式']
+  ].forEach(([k,label])=>L.push('| '+label+' | '+V('rfqcfg',k)+' |'));
+  L.push('');
+  L.push('## 逐条判定','');
+  L.push('| # | RFQ | 准入 | 类目 | 量价 | 市场 | 买家 | 时间 | 总分 | 判定 |');
+  L.push('|---|---|---|---|---|---|---|---|---|---|');
+  state.rfq.forEach((r,i)=>{
+    const gt = gateOf(r), sc = rfqScore(r);
+    L.push('| '+(i+1)+' | '+(r.no||'待补')+' | '+gt.label+(gt.why?'（'+gt.why+'）':'')+
+      ' | '+(r.cat||'-')+' | '+(r.qty||'-')+' | '+(r.mkt||'-')+' | '+(r.buyer||'-')+' | '+(r.time||'-')+
+      ' | '+(sc.n?sc.sum:'-')+' | '+sc.label+' |');
+  });
+  L.push('');
+
+  state.rfq.forEach((r,i)=>{
+    const gt = gateOf(r), sc = rfqScore(r);
+    const ready = gt.state==='pass' && sc.n===5 && sc.sum>=12;
+    L.push('### RFQ '+(i+1)+' · '+(r.no||'待补'),'');
+    L.push('- 准入：**'+gt.label+'**'+(gt.why?'（'+gt.why+'）':''));
+    L.push('- 打分：'+(sc.n?sc.sum+'/25 · '+sc.label:'未打分'));
+    L.push('- 下一步：'+verdictText(gt,sc));
+    if(!ready){ L.push('','> 本条不出报价。',''); return; }
+    L.push('');
+    L.push('**第 1 段 · 确认需求**：'+(r.seg1||'待补'));
+    L.push('');
+    L.push('| 方案 | 做法 | MOQ | FOB | 交期 | 买家语种一句 |');
+    L.push('|---|---|---|---|---|---|');
+    PLAN_KEYS.forEach(([pk])=>{
+      const p='p'+pk.toLowerCase()+'_';
+      L.push('| '+pk+' | '+(r[p+'desc']||'待补')+' | '+(r[p+'moq']||'待补')+' | '+
+        (r[p+'price']||'待补')+' | '+(r[p+'lead']||'待补')+' | '+(r[p+'en']||'待补')+' |');
+    });
+    L.push('');
+    L.push('**第 3 段 · 定下一步**：'+(r.seg3||'待补'));
+    L.push('');
+    L.push('**必问问题**：'+(r.act||'待补'));
+    L.push('');
+    L.push('#### 报价表单字段','');
+    L.push('| 字段 | 值 |');
+    L.push('|---|---|');
+    [['fname','产品名称'],['fdetail','产品细节'],['fmsg','给买家的消息'],
+     ['fpay','付款方式'],['fqty','订购数量'],['fprice','产品单价']].forEach(([k,label])=>{
+      L.push('| '+label+' | '+(r[k]||'待补')+' |');
+    });
+    L.push('| 交易条件 | '+V('rfqcfg','terms')+' · '+V('rfqcfg','port')+' · '+V('rfqcfg','validity')+
+      ' · '+V('rfqcfg','currency')+'/'+V('rfqcfg','unit')+' |');
+    L.push('');
+    L.push('#### 跟进话术','');
+    L.push('- **24 小时内**：'+(r.fol1||'待补'));
+    L.push('- **第 3 天**：'+(r.fol2||'待补'));
+    L.push('- **议价**：'+(r.fol3||'待补'));
+    L.push('');
+  });
+  L.push('**三条禁忌**：不先自我介绍；不只报一个价；不用「等客户联系你」收尾。');
+  L.push('','---','');
+  return L.join('\n');
+}
+
+function mdEdm(){
+  const L=['# 四、EDM 七封序列',''];
+  L.push('> 破冰 3 + 唤醒 2 + 复购 2。两封之间 3–10 天；同一客户每月不超过 2 封；每封必带退订。','');
+  L.push('| 序 | 场景 · 时间 | 主题行 | 正文要点 | CTA |');
+  L.push('|---|---|---|---|---|');
+  const names = [
+    ['e1','破冰 · D0'],['e2','破冰 · D3'],['e3','破冰 · D7'],
+    ['e4','唤醒 · D0'],['e5','唤醒 · D5'],
+    ['e6','复购 · D0'],['e7','复购 · D10']
+  ];
+  names.forEach(([k,name])=>{
+    L.push('| '+name+' | '+name.split(' · ')[0]+' | '+V('edm',k+'.subj')+' | '+V('edm',k+'.body')+' | '+V('edm',k+'.cta')+' |');
+  });
+  L.push('');
+  L.push('**四条合规红线**：不买名单；必带退订；每月≤2 封；签名写清公司全称与地址。');
+  L.push('','---','');
+  return L.join('\n');
+}
+
+function mdAds(){
+  const L=['# 五、全站推配置单',''];
+  L.push('> 这张单填完再开户。没填就投，等于把钱交给系统替你猜你要什么客户。','');
+  L.push('| 字段 | 内容 |');
+  L.push('|---|---|');
+  [['goal','推广目标'],['sku','主推品'],['daily','日预算'],['market','目标市场'],
+   ['hours','投放时段'],['creative','创意素材'],['kpi','看板口径'],
+   ['window','观察窗口'],['stop','止损线']].forEach(([k,label])=>{
+    L.push('| '+label+' | '+V('ads',k)+' |');
+  });
+  L.push('');
+  L.push('### 投放前四项诊断','');
+  L.push('| 项 | 自检 | 结论 |');
+  L.push('|---|---|---|');
+  [['d1','商品力'],['d2','价格带'],['d3','承接力'],['d4','市场']].forEach(([k,label])=>{
+    L.push('| '+label+' | '+V('ads',k+'.check')+' | '+V('ads',k+'.st')+' |');
+  });
+  L.push('','---','');
+  return L.join('\n');
+}
+
+function mdAttr(){
+  const L=['# 六、效果差的归因顺序',''];
+  L.push('> 从上往下查。不要一上来调预算；一次只改一个变量。','');
+  L.push('| 层级 | 当前读数 | 是否正常 | 要改什么 |');
+  L.push('|---|---|---|---|');
+  [['a1','① 主图点击率'],['a2','② 详情页停留'],['a3','③ 价格竞争力'],['a4','④ 投放设置']].forEach(([k,label])=>{
+    L.push('| '+label+' | '+V('attr',k+'.read')+' | '+V('attr',k+'.st')+' | '+V('attr',k+'.fix')+' |');
+  });
+  L.push('','---','');
+  return L.join('\n');
+}
+
+function mdSocial(){
+  const L=['# 七、社媒 90 天节奏',''];
+  L.push('> 先攒素材，再谈流量。四类各 10 条 = 40 条素材库。','');
+  L.push('| 项目 | 内容 |');
+  L.push('|---|---|');
+  L.push('| 平台 1 | '+V('social','p1')+' |');
+  L.push('| 平台 2 | '+V('social','p2')+' |');
+  L.push('| 发布频次 | '+V('social','freq')+' |');
+  L.push('');
+  L.push('| 内容类别 | 已拍条数 | 拍到什么 |');
+  L.push('|---|---|---|');
+  [['c1','工厂实力'],['c2','产品细节'],['c3','使用场景'],['c4','客户见证']].forEach(([k,label])=>{
+    L.push('| '+label+' | '+V('social',k+'.n')+' | '+V('social',k+'.note')+' |');
+  });
+  L.push('');
+  L.push('- **第 1–30 天**：'+V('social','r1'));
+  L.push('- **第 31–60 天**：'+V('social','r2'));
+  L.push('- **第 61–90 天**：'+V('social','r3'));
+  L.push('','---','');
+  return L.join('\n');
+}
+
+function mdDone(){
+  const L=['# 八、产出物验收',''];
+  const items = [['d1','RFQ 报价单'],['d2','七封 EDM 序列'],['d3','全站推配置单']];
+  items.forEach(([k,label])=>{
+    L.push('- '+(state.done[k]==='done'?'✅':'⬜')+' '+label);
+  });
+  L.push('');
+  L.push('## 课后 7 天三件事','');
+  L.push('- **作业 1**（10 条 RFQ 先筛准入再打分，只对 3 条写完整报价）：'+V('done','h1.note'));
+  L.push('- **作业 2**（七封 EDM 第一组）：'+V('done','h2.note'));
+  L.push('- **作业 3**（投满 14 天，只调一个变量）：'+V('done','h3.note'));
+  L.push('');
+  L.push('## 本堂复盘','',V('done','note'));
+  L.push('','---','');
+  return L.join('\n');
+}
+
+function moduleMd(id){
+  return ({structure:mdStructure, rfq:mdRfq, edm:mdEdm,
+    ads:mdAds, attr:mdAttr, social:mdSocial, done:mdDone}[id] || (()=>''))();
+}
+
+function fullMd(){
+  const L=[];
+  L.push('# 获客配置包｜第二堂 AI 获客 · 学员作业','');
+  L.push('生成时间：'+new Date().toLocaleString('zh-CN'));
+  L.push('');
+  L.push('> 这份文档可以直接投喂 Accio Work：它包含你的渠道优先级与预算分配、RFQ 准入与打分口径、');
+  L.push('> A/B/C 三档报价与跟进话术、七封 EDM 序列、全站推配置单与归因顺序。第三堂讲回复策略时用这一份。');
+  L.push('');
+  ['structure','rfq','edm','ads','attr','social','done'].forEach(id=>L.push(moduleMd(id)));
+  L.push('');
+  L.push('> 说明：标「待补」的地方，请在一周内补齐后重新导出。缺预算与成本口径，AI 会替你猜一个数。');
+  return L.join('\n');
+}
+
+function download(name, text, mime){
+  const blob = new Blob(['\ufeff'+text], {type:(mime||'text/plain')+';charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();}, 1200);
+}
+
+function copyText(text){
+  if(navigator.clipboard && window.isSecureContext){
+    return navigator.clipboard.writeText(text);
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); }catch(e){}
+  ta.remove();
+  return Promise.resolve();
+}
+
+function copyModule(id, btn){
+  copyText(moduleMd(id)).then(()=>{
+    const old = btn.textContent;
+    btn.textContent = '已复制 ✓';
+    btn.style.borderColor = '#DDD6FE';
+    btn.style.color = '#7C3AED';
+    setTimeout(()=>{ btn.textContent = old; btn.style.borderColor=''; btn.style.color=''; }, 1600);
+  });
+}
+
+/* ================= 顶栏动作 ================= */
+document.getElementById('btnMd').onclick = ()=>{
+  download('获客配置包_第二堂作业.md', fullMd(), 'text/markdown');
+};
+document.getElementById('btnJson').onclick = ()=>{
+  download('工具卡备份_第二堂_'+new Date().toISOString().slice(0,10)+'.json',
+    JSON.stringify(state,null,2), 'application/json');
+};
+document.getElementById('btnPrint').onclick = ()=> window.print();
+document.getElementById('btnClear').onclick = ()=>{
+  if(!confirm('清空所有已填内容？不可撤销。建议先点「备份 .json」。')) return;
+  if(!confirm('再确认一次：真的清空全部 7 个模块？')) return;
+  state = blank();
+  try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){}
+  render();
+  window.scrollTo({top:0});
+  document.getElementById('saveState').textContent = '已清空';
+};
+
+/* 导入：隐藏 input */
+const imp = document.createElement('input');
+imp.type='file'; imp.accept='.json'; imp.style.display='none';
+document.body.appendChild(imp);
+document.getElementById('btnImp').onclick = ()=> imp.click();
+imp.onchange = ()=>{
+  const file = imp.files[0]; if(!file) return;
+  const r = new FileReader();
+  r.onload = ()=>{
+    try{
+      const d = JSON.parse(r.result);
+      if(!confirm('导入会覆盖当前所有内容，继续？')) return;
+      state = d; save(); render();
+      document.getElementById('saveState').textContent = '已导入';
+    }catch(e){ alert('文件解析失败，请确认是本工具导出的 .json'); }
+  };
+  r.readAsText(file,'utf-8');
+  imp.value='';
+};
+
+/* 启动 */
+render();
+</script>
+</body>
+</html>

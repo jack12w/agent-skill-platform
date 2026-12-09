@@ -37,7 +37,7 @@ export const COURSES: Course[] = [
     title: '让询盘自己找上来',
     items: ['RFQ 报价', 'RFQ 托管', 'EDM 首封', '自有域名', '社媒绑定', '媒体中心', '全站推', 'AWB 实操'],
     output: '四条获客渠道的动作清单',
-    live: false,
+    live: true,
   },
   {
     no: '03',

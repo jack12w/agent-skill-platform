@@ -16,7 +16,7 @@ import { COURSES, FAQS } from '../data';
  *   1) 页面不出现任何第三方服务方名称与资质（服务方信息一律不上页面）。
  *   2) 不接线上支付：诊断与年包都走「预约 → 人工报价 → 合同收款」，
  *      不写 orders、不碰 0047 团队订阅门禁。
- *   3) 第 2–4 堂工具卡未产出 → 显示「内容准备中 + 开课提醒我」，不挂灰色「即将开放」。
+ *   3) 第 3–4 堂工具卡未产出 → 显示「内容准备中 + 开课提醒我」，不挂灰色「即将开放」。
  *   4) 付款节奏对外只说三个里程碑：签约 50% / 测试完 30% / 正式运行 20%。
  */
 
@@ -271,12 +271,12 @@ export default function AiFdePage() {
             </div>
             <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 min-w-[190px]">
               <div className="flex items-center justify-between text-[11px] text-neutral-500 mb-1.5">
-                <span>已上线课程</span><span className="font-semibold text-neutral-800">1 / 4</span>
+                <span>已上线课程</span><span className="font-semibold text-neutral-800">2 / 4</span>
               </div>
               <div className="h-1.5 rounded-full bg-neutral-200 overflow-hidden">
-                <div className="h-full w-1/4 bg-accent-500 rounded-full" />
+                <div className="h-full w-2/4 bg-accent-500 rounded-full" />
               </div>
-              <div className="text-[11px] text-brand-700 mt-2 font-medium">第 2–4 堂内容准备中</div>
+              <div className="text-[11px] text-brand-700 mt-2 font-medium">第 3–4 堂内容准备中</div>
             </div>
           </div>
 
@@ -313,7 +313,7 @@ export default function AiFdePage() {
                 </div>
                 {c.live ? (
                   <Link
-                    href="/ai-fde/course/1"
+                    href={`/ai-fde/course/${Number(c.no)}`}
                     className="mt-3 h-9 rounded-lg bg-accent-600 text-white text-[12.5px] font-semibold hover:bg-accent-700 flex items-center justify-center"
                   >
                     打开工具卡 →

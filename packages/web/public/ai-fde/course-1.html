@@ -139,6 +139,13 @@ a{color:var(--brand);text-decoration:none}
   .mod{padding:20px 18px}
   .qa{flex-direction:column;gap:8px}
   .qa-sel{width:100%}
+  .actions{width:100%;justify-content:flex-start;flex:0 1 auto;flex-wrap:wrap;min-width:0}
+  .actions .btn{padding:7px 10px;font-size:12.5px}
+  .save-state{min-width:0;text-align:left}
+}
+@media(max-width:420px){
+  .actions{gap:6px}
+  .actions .btn{padding:6px 9px;font-size:12px}
 }
 
 /* ===== 站内推广条（直接访问时出现；被 /ai-fde/course/1 的 iframe 嵌入时隐藏）===== */
