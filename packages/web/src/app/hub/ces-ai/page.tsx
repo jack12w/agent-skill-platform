@@ -43,15 +43,45 @@ type CustomerRow = {
   last_call_at: string | null;
 };
 
+type ModelKind = 'chat' | 'embedding' | 'search';
+
+type RouteRow = {
+  id?: number;
+  priority: number;
+  endpoint_url: string;
+  read_endpoint_url?: string | null;
+  upstream_model?: string | null;
+  auth_type?: string;
+  timeout_sec?: number;
+  enabled?: boolean;
+  has_key?: boolean;
+  key_mask?: string;
+};
+
 type PriceRow = {
   model: string;
-  kind: 'chat' | 'embedding';
+  kind: ModelKind;
   provider: string;
+  protocol: string;
   upstream_model: string | null;
   input_price_per_1m: number;
   output_price_per_1m: number;
+  price_per_call: number;
+  is_default: boolean;
   enabled: boolean;
+  routes?: RouteRow[];
   updated_at?: string;
+};
+
+type RouteForm = {
+  id?: number;
+  priority: string;
+  endpoint_url: string;
+  upstream_model: string;
+  api_key: string;
+  auth_type: string;
+  timeout_sec: string;
+  key_mask?: string;
 };
 
 type UsageDetail = {
@@ -66,13 +96,48 @@ type UsageDetail = {
 type PriceForm = {
   isNew: boolean;
   model: string;
-  kind: 'chat' | 'embedding';
-  provider: string;
-  upstream_model: string;
+  kind: ModelKind;
+  protocol: string;
   input_price_per_1m: string;
   output_price_per_1m: string;
+  price_per_call: string;
+  is_default: boolean;
   enabled: boolean;
+  routes: RouteForm[];
 };
+
+const SEARCH_PROTOCOLS = [
+  { id: 'bocha', label: '博查 Bocha' },
+  { id: 'tavily', label: 'Tavily' },
+  { id: 'serper', label: 'Serper' },
+  { id: 'brave', label: 'Brave Search' },
+  { id: 'exa', label: 'Exa' },
+];
+
+function kindLabel(kind: string): string {
+  if (kind === 'chat') return '文本对话';
+  if (kind === 'embedding') return '向量';
+  if (kind === 'search') return '搜索';
+  return kind || '—';
+}
+
+function defaultAuth(protocol: string, kind: ModelKind): string {
+  if (kind !== 'search') return 'bearer';
+  if (protocol === 'tavily') return 'body';
+  if (protocol === 'serper' || protocol === 'brave' || protocol === 'exa') return 'x-api-key';
+  return 'bearer';
+}
+
+function emptyRoute(kind: ModelKind, protocol: string, priority: number): RouteForm {
+  return {
+    priority: String(priority),
+    endpoint_url: '',
+    upstream_model: '',
+    api_key: '',
+    auth_type: defaultAuth(protocol, kind),
+    timeout_sec: '60',
+  };
+}
 
 function getToken() {
   try { return localStorage.getItem('token'); } catch { return null; }
@@ -99,11 +164,13 @@ const EMPTY_FORM: PriceForm = {
   isNew: true,
   model: '',
   kind: 'chat',
-  provider: 'deepseek',
-  upstream_model: '',
+  protocol: 'openai',
   input_price_per_1m: '0',
   output_price_per_1m: '0',
+  price_per_call: '0',
+  is_default: false,
   enabled: true,
+  routes: [emptyRoute('chat', 'openai', 0)],
 };
 
 export default function HubCesAiPage() {
@@ -137,12 +204,6 @@ export default function HubCesAiPage() {
   const [form, setForm] = useState<PriceForm | null>(null);
   const [formErr, setFormErr] = useState('');
   const [saving, setSaving] = useState(false);
-  // 上游实时可用模型（DeepSeek GET /models；百炼给预设），供「上游模型名」直接选
-  const [upModels, setUpModels] = useState<Array<{ id: string; owned_by?: string; name?: string }>>([]);
-  const [upLoading, setUpLoading] = useState(false);
-  const [upMsg, setUpMsg] = useState('');
-  const [upErr, setUpErr] = useState('');
-  const upSeq = useRef(0);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -202,52 +263,6 @@ export default function HubCesAiPage() {
   useEffect(() => { loadOverview(); }, [loadOverview]);
   useEffect(() => { if (tab === 'prices') loadPrices(); }, [tab, loadPrices]);
 
-  const loadUpstream = useCallback(async (providerRaw: string, refresh = false) => {
-    const token = getToken();
-    if (!token) return;
-    const provider = (providerRaw || '').trim().toLowerCase() || 'deepseek';
-    const seq = ++upSeq.current;
-    setUpLoading(true);
-    setUpErr('');
-    try {
-      const qs = new URLSearchParams({ provider });
-      if (refresh) qs.set('refresh', '1');
-      const r = await fetch(`/api/admin/ces/ai/upstream-models?${qs.toString()}`, {
-        cache: 'no-store',
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const d = await r.json().catch(() => ({}));
-      if (seq !== upSeq.current) return;
-      if (!r.ok) {
-        throw new Error(d?.error?.message || d?.message || `拉取上游模型失败（${r.status}）`);
-      }
-      const list = Array.isArray(d.models) ? d.models : [];
-      setUpModels(list);
-      if (d.configured === false) {
-        setUpMsg(d.message || '未配置上游密钥，可先手填上游模型名');
-      } else {
-        setUpMsg(d.message || `已从上游拉取 ${list.length} 个可用模型，可直接选择或手填`);
-      }
-    } catch (e: any) {
-      if (seq !== upSeq.current) return;
-      setUpModels([]);
-      setUpErr(e?.message || '拉取上游模型失败');
-    } finally {
-      if (seq === upSeq.current) setUpLoading(false);
-    }
-  }, []);
-
-  const formProvider = form?.provider || '';
-  const formOpen = !!form;
-  useEffect(() => {
-    if (!formOpen) return;
-    setUpModels([]);
-    setUpMsg('');
-    setUpErr('');
-    const t = setTimeout(() => loadUpstream(formProvider), 350);
-    return () => clearTimeout(t);
-  }, [formOpen, formProvider, loadUpstream]);
-
   const loadDetail = useCallback(async (userId: string, from?: string, to?: string) => {
     const token = getToken();
     if (!token) return;
@@ -292,11 +307,23 @@ export default function HubCesAiPage() {
       const payload: any = {
         model: form.model.trim(),
         kind: form.kind,
-        provider: form.provider.trim().toLowerCase(),
-        upstream_model: form.upstream_model.trim() || null,
-        input_price_per_1m: Number(form.input_price_per_1m),
-        output_price_per_1m: form.kind === 'embedding' ? 0 : Number(form.output_price_per_1m),
+        protocol: form.kind === 'search' ? form.protocol : 'openai',
+        provider: 'custom',
+        input_price_per_1m: form.kind === 'search' ? 0 : Number(form.input_price_per_1m),
+        output_price_per_1m: form.kind === 'chat' ? Number(form.output_price_per_1m) : 0,
+        price_per_call: form.kind === 'search' ? Number(form.price_per_call) : 0,
+        is_default: form.is_default,
         enabled: form.enabled,
+        routes: form.routes.map((r, i) => ({
+          ...(r.id ? { id: r.id } : {}),
+          priority: Number(r.priority === '' ? i : r.priority),
+          endpoint_url: r.endpoint_url.trim(),
+          upstream_model: r.upstream_model.trim() || null,
+          auth_type: r.auth_type || defaultAuth(form.protocol, form.kind),
+          timeout_sec: Number(r.timeout_sec || 60),
+          enabled: true,
+          ...(r.api_key.trim() ? { api_key: r.api_key.trim() } : {}),
+        })),
       };
       const r = await fetch('/api/admin/ces/ai/prices', {
         method: form.isNew ? 'POST' : 'PUT',
@@ -488,7 +515,7 @@ export default function HubCesAiPage() {
         <>
           <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
             <p className="text-xs text-neutral-500">
-              输入 / 输出单价单位：元 / 百万 token。文本模型（chat）填两栏；向量模型（embedding）只填输入价。改价只影响新调用，历史账单按调用时快照保留。
+              对话 / 向量按 token 计价（元 / 百万 token），搜索按成功调用一次次计价（元 / 次）。每个模型可配置自定义接口 URL 和主/备用接口（优先级 0 主、1 起备）。改价只影响新调用，历史账单按调用时快照保留。
             </p>
             <div className="flex items-center gap-2">
               <button onClick={loadPrices} className="h-8 px-3 rounded-lg bg-white border border-neutral-200 text-xs text-neutral-600 hover:border-brand-300">刷新</button>
@@ -516,10 +543,10 @@ export default function HubCesAiPage() {
                   <tr>
                     <th className="px-4 py-3 text-left">模型</th>
                     <th className="px-4 py-3 text-left">类型</th>
-                    <th className="px-4 py-3 text-left">上游通道</th>
-                    <th className="px-4 py-3 text-left">上游模型名</th>
+                    <th className="px-4 py-3 text-left">协议 / 接口（主 + 备）</th>
                     <th className="px-4 py-3 text-right">输入（元/百万）</th>
                     <th className="px-4 py-3 text-right">输出（元/百万）</th>
+                    <th className="px-4 py-3 text-right">按次（元/次）</th>
                     <th className="px-4 py-3 text-left">状态</th>
                     <th className="px-4 py-3 text-right">操作</th>
                   </tr>
@@ -533,17 +560,31 @@ export default function HubCesAiPage() {
                   )}
                   {!pricesLoading && prices.map((p) => (
                     <tr key={p.model} className="hover:bg-neutral-50">
-                      <td className="px-4 py-3 font-mono text-xs text-neutral-800">{p.model}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-neutral-800">
+                        {p.model}
+                        {p.is_default && <span className="ml-2 px-1 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px]">默认</span>}
+                      </td>
                       <td className="px-4 py-3">
-                        <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${p.kind === 'chat' ? 'bg-brand-50 text-brand-700' : 'bg-indigo-50 text-indigo-700'}`}>
-                          {p.kind === 'chat' ? '文本对话' : '向量'}
+                        <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${p.kind === 'chat' ? 'bg-brand-50 text-brand-700' : p.kind === 'embedding' ? 'bg-indigo-50 text-indigo-700' : 'bg-amber-50 text-amber-700'}`}>
+                          {kindLabel(p.kind)}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-xs text-neutral-600">{p.provider}</td>
-                      <td className="px-4 py-3 text-xs text-neutral-500 font-mono">{p.upstream_model || '（同模型名）'}</td>
-                      <td className="px-4 py-3 text-right text-xs text-neutral-800">¥{Number(p.input_price_per_1m).toFixed(2)}</td>
+                      <td className="px-4 py-3 text-xs text-neutral-600">
+                        <div className="font-mono text-[11px] text-neutral-500">
+                          {p.protocol} · {(p.routes || []).length} 条接口
+                        </div>
+                        <div className="font-mono text-[11px] text-neutral-400 truncate max-w-[300px]">
+                          {(p.routes || [])[0]?.endpoint_url || '—'}
+                        </div>
+                      </td>
                       <td className="px-4 py-3 text-right text-xs text-neutral-800">
-                        {p.kind === 'embedding' ? '—' : `¥${Number(p.output_price_per_1m).toFixed(2)}`}
+                        {p.kind === 'search' ? '—' : `¥${Number(p.input_price_per_1m).toFixed(2)}`}
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs text-neutral-800">
+                        {p.kind === 'chat' ? `¥${Number(p.output_price_per_1m).toFixed(2)}` : '—'}
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs text-neutral-800">
+                        {p.kind === 'search' ? `¥${Number(p.price_per_call).toFixed(4)}` : '—'}
                       </td>
                       <td className="px-4 py-3">
                         <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${p.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-100 text-neutral-500'}`}>
@@ -557,11 +598,26 @@ export default function HubCesAiPage() {
                               isNew: false,
                               model: p.model,
                               kind: p.kind,
-                              provider: p.provider,
-                              upstream_model: p.upstream_model || '',
+                              protocol: p.protocol || (p.kind === 'search' ? 'bocha' : 'openai'),
                               input_price_per_1m: String(p.input_price_per_1m),
                               output_price_per_1m: String(p.output_price_per_1m),
+                              price_per_call: String(p.price_per_call || 0),
+                              is_default: p.is_default,
                               enabled: p.enabled,
+                              routes: (p.routes && p.routes.length ? p.routes : [{
+                                priority: 0, endpoint_url: p.routes?.[0]?.endpoint_url || '',
+                                upstream_model: p.upstream_model || '', auth_type: defaultAuth(p.protocol, p.kind),
+                                timeout_sec: 60,
+                              }]).map((r, i) => ({
+                                id: r.id,
+                                priority: String(r.priority ?? i),
+                                endpoint_url: r.endpoint_url || '',
+                                upstream_model: r.upstream_model || '',
+                                api_key: '',
+                                auth_type: r.auth_type || defaultAuth(p.protocol, p.kind),
+                                timeout_sec: String(r.timeout_sec || 60),
+                                key_mask: r.key_mask,
+                              })),
                             });
                             setFormErr('');
                           }}
@@ -654,7 +710,7 @@ export default function HubCesAiPage() {
                       {detail.by_model.map((m) => (
                         <tr key={`${m.kind}-${m.model}`}>
                           <td className="px-3 py-2 font-mono">{m.model}</td>
-                          <td className="px-3 py-2 text-neutral-600">{m.kind === 'chat' ? '文本' : '向量'}</td>
+                          <td className="px-3 py-2 text-neutral-600">{kindLabel(m.kind)}</td>
                           <td className="px-3 py-2 text-right">{fmtNum(m.calls)}</td>
                           <td className="px-3 py-2 text-right">{fmtNum(m.prompt_tokens)}</td>
                           <td className="px-3 py-2 text-right">{fmtNum(m.completion_tokens)}</td>
@@ -704,7 +760,7 @@ export default function HubCesAiPage() {
       {/* 模型单价 新增/编辑弹窗 */}
       {form && (
         <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setForm(null)}>
-          <div className="bg-white rounded-xl w-full max-w-lg p-5" onClick={(e) => e.stopPropagation()}>
+          <div className="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-auto p-5" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-bold text-neutral-900">{form.isNew ? '添加模型' : `编辑模型 · ${form.model}`}</h2>
               <button onClick={() => setForm(null)} className="text-neutral-400 hover:text-neutral-700 text-xl leading-none">×</button>
@@ -713,122 +769,223 @@ export default function HubCesAiPage() {
             {formErr && <div className="mb-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">{formErr}</div>}
 
             <div className="space-y-3">
-              <div>
-                <label className="block text-[11px] text-neutral-500 mb-1">模型名（对外，调用方传的 model）</label>
-                <input
-                  value={form.model}
-                  disabled={!form.isNew}
-                  onChange={(e) => setForm({ ...form, model: e.target.value })}
-                  placeholder="如 deepseek-flash"
-                  className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm font-mono disabled:bg-neutral-100 disabled:text-neutral-500 focus:border-brand-400 focus:outline-none"
-                />
-              </div>
               <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-neutral-500 mb-1">模型名（对外，调用方传的 model）</label>
+                  <input
+                    value={form.model}
+                    disabled={!form.isNew}
+                    onChange={(e) => setForm({ ...form, model: e.target.value })}
+                    placeholder="如 deepseek-flash / bocha-search"
+                    className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm font-mono disabled:bg-neutral-100 disabled:text-neutral-500 focus:border-brand-400 focus:outline-none"
+                  />
+                </div>
                 <div>
                   <label className="block text-[11px] text-neutral-500 mb-1">类型</label>
                   <select
                     value={form.kind}
-                    onChange={(e) => setForm({ ...form, kind: e.target.value as 'chat' | 'embedding' })}
+                    onChange={(e) => {
+                      const kind = e.target.value as ModelKind;
+                      const protocol = kind === 'search' ? 'bocha' : 'openai';
+                      setForm({
+                        ...form,
+                        kind,
+                        protocol,
+                        routes: form.routes.map((r) => ({ ...r, auth_type: defaultAuth(protocol, kind) })),
+                      });
+                    }}
                     className="w-full h-9 px-2 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
                   >
                     <option value="chat">文本对话（chat）</option>
                     <option value="embedding">向量（embedding）</option>
+                    <option value="search">搜索（search）</option>
                   </select>
                 </div>
-                <div>
-                  <label className="block text-[11px] text-neutral-500 mb-1">上游通道</label>
-                  <input
-                    value={form.provider}
-                    onChange={(e) => setForm({ ...form, provider: e.target.value })}
-                    list="ces-provider-list"
-                    placeholder="deepseek / dashscope"
-                    className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm font-mono focus:border-brand-400 focus:outline-none"
-                  />
-                  <datalist id="ces-provider-list">
-                    <option value="deepseek" />
-                    <option value="dashscope" />
-                  </datalist>
-                </div>
               </div>
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-[11px] text-neutral-500">上游模型名（选填；留空 = 与模型名相同）</label>
+
+              {form.kind === 'search' && (
+                <div>
+                  <label className="block text-[11px] text-neutral-500 mb-1">搜索接口协议（只决定请求/响应字段映射，接口 URL 在下方自行填写）</label>
+                  <select
+                    value={form.protocol}
+                    onChange={(e) => {
+                      const protocol = e.target.value;
+                      setForm({
+                        ...form,
+                        protocol,
+                        routes: form.routes.map((r) => ({ ...r, auth_type: defaultAuth(protocol, form.kind) })),
+                      });
+                    }}
+                    className="w-full h-9 px-2 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
+                  >
+                    {SEARCH_PROTOCOLS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                  </select>
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 gap-3">
+                {form.kind === 'search' ? (
+                  <div>
+                    <label className="block text-[11px] text-neutral-500 mb-1">每次调用单价（元 / 次）</label>
+                    <input
+                      type="number" min={0} step="0.0001"
+                      value={form.price_per_call}
+                      onChange={(e) => setForm({ ...form, price_per_call: e.target.value })}
+                      className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
+                    />
+                  </div>
+                ) : (
+                  <>
+                    <div>
+                      <label className="block text-[11px] text-neutral-500 mb-1">输入单价（元 / 百万 token）</label>
+                      <input
+                        type="number" min={0} step="0.0001"
+                        value={form.input_price_per_1m}
+                        onChange={(e) => setForm({ ...form, input_price_per_1m: e.target.value })}
+                        className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-neutral-500 mb-1">输出单价（元 / 百万 token）</label>
+                      <input
+                        type="number" min={0} step="0.0001"
+                        disabled={form.kind !== 'chat'}
+                        value={form.kind === 'chat' ? form.output_price_per_1m : '0'}
+                        onChange={(e) => setForm({ ...form, output_price_per_1m: e.target.value })}
+                        className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm disabled:bg-neutral-100 disabled:text-neutral-400 focus:border-brand-400 focus:outline-none"
+                      />
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center gap-5">
+                <label className="flex items-center gap-2 text-xs text-neutral-600">
+                  <input type="checkbox" checked={form.is_default}
+                    onChange={(e) => setForm({ ...form, is_default: e.target.checked })} />
+                  设为该类型默认模型
+                </label>
+                <label className="flex items-center gap-2 text-xs text-neutral-600">
+                  <input type="checkbox" checked={form.enabled}
+                    onChange={(e) => setForm({ ...form, enabled: e.target.checked })} />
+                  启用（停用后新调用会被拒绝，历史账单保留）
+                </label>
+              </div>
+
+              <div className="border-t border-neutral-100 pt-3">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <div className="text-xs font-semibold text-neutral-700">接口路由（主接口 priority=0，备用接口 1 起）</div>
+                    <div className="text-[11px] text-neutral-400 mt-0.5">
+                      {form.kind === 'search'
+                        ? '填完整搜索接口 URL（可自定义/代理地址）；超时、5xx、429、401 时自动切换下一条备用接口。'
+                        : '填 Base URL（如 https://host/v1），系统自动拼接 /chat/completions 或 /embeddings；主接口失败自动切备用。'}
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    onClick={() => loadUpstream(form.provider, true)}
-                    disabled={upLoading}
-                    className="text-[11px] font-medium text-brand-600 hover:text-brand-800 disabled:opacity-50"
+                    onClick={() => {
+                      const nextP = form.routes.reduce((m, r) => Math.max(m, Number(r.priority) || 0), 0) + 1;
+                      setForm({ ...form, routes: [...form.routes, emptyRoute(form.kind, form.protocol, nextP)] });
+                    }}
+                    className="h-7 px-2.5 rounded-lg border border-neutral-200 text-xs text-neutral-600 hover:border-brand-300 whitespace-nowrap"
                   >
-                    {upLoading ? '拉取中…' : '从上游拉取模型列表'}
+                    + 添加备用接口
                   </button>
                 </div>
-                <input
-                  value={form.upstream_model}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setForm((f) => {
-                      if (!f) return f;
-                      const next = { ...f, upstream_model: v };
-                      // 新增模型时：只有当选中的是「上游列表里的完整模型 ID」才自动带出对外模型名。
-                      // 不能按「model 为空就同步」处理 —— 手输时每敲一个字符都触发 onChange，
-                      // 对外模型名会被卡死在第一个字符（如 d）。对外名已被手动改过也不覆盖。
-                      const id = v.trim();
-                      if (f.isNew && id && upModels.some((m) => m.id === id)) {
-                        if (!f.model.trim() || f.model.trim() === f.upstream_model.trim()) next.model = id;
-                      }
-                      return next;
-                    });
-                  }}
-                  list="ces-upstream-model-list"
-                  placeholder="如 deepseek-v4-flash（点右上角拉取）"
-                  className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm font-mono focus:border-brand-400 focus:outline-none"
-                />
-                <datalist id="ces-upstream-model-list">
-                  {upModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name ? `${m.name}${m.owned_by ? ' · ' + m.owned_by : ''}` : m.owned_by || m.id}
-                    </option>
+                <div className="space-y-2.5">
+                  {form.routes.map((r, idx) => (
+                    <div key={idx} className="rounded-lg border border-neutral-200 p-3 bg-neutral-50/40">
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-[11px] font-medium text-neutral-600">
+                          接口 {idx + 1} · {Number(r.priority) === 0 ? '主接口' : '备用接口'}
+                        </span>
+                        {form.routes.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => setForm({ ...form, routes: form.routes.filter((_, i) => i !== idx) })}
+                            className="text-[11px] text-red-500 hover:text-red-700"
+                          >
+                            删除
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-6 gap-2">
+                        <div>
+                          <label className="block text-[10.5px] text-neutral-500 mb-1">优先级</label>
+                          <input
+                            type="number" min={0} max={99}
+                            value={r.priority}
+                            onChange={(e) => {
+                              const routes = [...form.routes];
+                              routes[idx] = { ...r, priority: e.target.value };
+                              setForm({ ...form, routes });
+                            }}
+                            className="w-full h-8 px-2 rounded-lg border border-neutral-200 text-xs focus:border-brand-400 focus:outline-none"
+                          />
+                        </div>
+                        <div className="col-span-4">
+                          <label className="block text-[10.5px] text-neutral-500 mb-1">接口 URL</label>
+                          <input
+                            value={r.endpoint_url}
+                            onChange={(e) => {
+                              const routes = [...form.routes];
+                              routes[idx] = { ...r, endpoint_url: e.target.value };
+                              setForm({ ...form, routes });
+                            }}
+                            placeholder={form.kind === 'search' ? 'https://api.bochaai.com/v1/web-search' : 'https://api.deepseek.com/v1'}
+                            className="w-full h-8 px-2 rounded-lg border border-neutral-200 text-xs font-mono focus:border-brand-400 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10.5px] text-neutral-500 mb-1">超时（秒）</label>
+                          <input
+                            type="number" min={1} max={170}
+                            value={r.timeout_sec}
+                            onChange={(e) => {
+                              const routes = [...form.routes];
+                              routes[idx] = { ...r, timeout_sec: e.target.value };
+                              setForm({ ...form, routes });
+                            }}
+                            className="w-full h-8 px-2 rounded-lg border border-neutral-200 text-xs focus:border-brand-400 focus:outline-none"
+                          />
+                        </div>
+                        {form.kind !== 'search' && (
+                          <div className="col-span-2">
+                            <label className="block text-[10.5px] text-neutral-500 mb-1">上游模型名（选填，留空=模型名）</label>
+                            <input
+                              value={r.upstream_model}
+                              onChange={(e) => {
+                                const routes = [...form.routes];
+                                routes[idx] = { ...r, upstream_model: e.target.value };
+                                setForm({ ...form, routes });
+                              }}
+                              placeholder="deepseek-v4-flash"
+                              className="w-full h-8 px-2 rounded-lg border border-neutral-200 text-xs font-mono focus:border-brand-400 focus:outline-none"
+                            />
+                          </div>
+                        )}
+                        <div className={form.kind === 'search' ? 'col-span-4' : 'col-span-4'}>
+                          <label className="block text-[10.5px] text-neutral-500 mb-1">
+                            API Key{r.key_mask ? `（已存 ${r.key_mask}，留空保持）` : ''}
+                          </label>
+                          <input
+                            type="password" autoComplete="new-password"
+                            value={r.api_key}
+                            onChange={(e) => {
+                              const routes = [...form.routes];
+                              routes[idx] = { ...r, api_key: e.target.value };
+                              setForm({ ...form, routes });
+                            }}
+                            placeholder={r.key_mask ? '留空表示保持原 Key' : '粘贴该接口的 API Key'}
+                            className="w-full h-8 px-2 rounded-lg border border-neutral-200 text-xs focus:border-brand-400 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </div>
                   ))}
-                </datalist>
-                {upErr ? (
-                  <p className="mt-1 text-[11px] text-red-600">{upErr}</p>
-                ) : upMsg ? (
-                  <p className="mt-1 text-[11px] text-neutral-500">{upMsg}</p>
-                ) : null}
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] text-neutral-500 mb-1">输入单价（元 / 百万 token）</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.0001"
-                    value={form.input_price_per_1m}
-                    onChange={(e) => setForm({ ...form, input_price_per_1m: e.target.value })}
-                    className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] text-neutral-500 mb-1">输出单价（元 / 百万 token）</label>
-                  <input
-                    type="number"
-                    min={0}
-                    step="0.0001"
-                    disabled={form.kind === 'embedding'}
-                    value={form.kind === 'embedding' ? '0' : form.output_price_per_1m}
-                    onChange={(e) => setForm({ ...form, output_price_per_1m: e.target.value })}
-                    className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm disabled:bg-neutral-100 disabled:text-neutral-400 focus:border-brand-400 focus:outline-none"
-                  />
                 </div>
               </div>
-              <label className="flex items-center gap-2 text-xs text-neutral-600">
-                <input
-                  type="checkbox"
-                  checked={form.enabled}
-                  onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-                />
-                启用（停用后新调用会被拒绝，历史账单保留）
-              </label>
             </div>
 
             <div className="flex justify-end gap-2 mt-5">

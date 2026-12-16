@@ -11,6 +11,7 @@ import {
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { createHash, randomUUID } from 'crypto';
+import { decryptSecret, encryptSecret, maskKey } from './ces-ai-crypto';
 import { resolvePluginSubscription } from '../plugins/plugin-entitlement-resolve';
 import { isTeamTier } from '../plugins/plugin-auth.util';
 
@@ -72,21 +73,62 @@ export type DeviceAuthResult = {
   extra?: Record<string, any>;
 };
 
+export type ModelKind = 'chat' | 'embedding' | 'search';
+export type SearchProtocol = 'bocha' | 'tavily' | 'serper' | 'brave' | 'exa';
+
+export type RouteView = {
+  id: number;
+  priority: number;
+  endpoint_url: string;
+  read_endpoint_url: string | null;
+  upstream_model: string | null;
+  auth_type: string;
+  extra_headers: Record<string, any>;
+  timeout_sec: number;
+  enabled: boolean;
+  has_key: boolean;
+  key_mask: string;
+};
+
 export type PriceRow = {
   model: string;
-  kind: 'chat' | 'embedding';
+  kind: ModelKind;
   provider: string;
+  protocol: string;
   upstream_model: string | null;
   input_price_per_1m: number;
   output_price_per_1m: number;
+  price_per_call: number;
+  is_default: boolean;
   enabled: boolean;
+  routes?: RouteView[];
   created_at?: string;
   updated_at?: string;
 };
 
+export type GatewayRoute = {
+  id: number;
+  priority: number;
+  endpoint_url: string;
+  read_endpoint_url: string | null;
+  upstream_model: string | null;
+  api_key: string;
+  auth_type: string;
+  extra_headers: Record<string, any>;
+  timeout_sec: number;
+  enabled: boolean;
+};
+
 const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$/;
+const UPSTREAM_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,127}$/;
 const PROVIDER_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+const SEARCH_PROTOCOLS = new Set(['bocha', 'tavily', 'serper', 'brave', 'exa']);
+const AUTH_TYPES = new Set(['bearer', 'x-api-key', 'body', 'none']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const DEFAULT_LEGACY_BASE: Record<string, string> = {
+  deepseek: 'https://api.deepseek.com',
+  dashscope: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+};
 
 /**
  * CES 业务中台平台侧服务（独立模块，只读复用插件/订阅判定，不改 plugins 模块任何逻辑）。
@@ -196,39 +238,114 @@ export class CesService {
 
   // ───────────────────────── 价格表 ─────────────────────────
 
-  private mapPrice(r: any): PriceRow {
+  private mapRouteView(r: any): RouteView {
+    const key = decryptSecret(r.api_key_enc || '');
+    return {
+      id: Number(r.id),
+      priority: Number(r.priority) || 0,
+      endpoint_url: String(r.endpoint_url || ''),
+      read_endpoint_url: r.read_endpoint_url || null,
+      upstream_model: r.upstream_model || null,
+      auth_type: String(r.auth_type || 'bearer'),
+      extra_headers: (r.extra_headers && typeof r.extra_headers === 'object') ? r.extra_headers : {},
+      timeout_sec: Number(r.timeout_sec) || 60,
+      enabled: !!r.enabled,
+      has_key: !!key,
+      key_mask: maskKey(key),
+    };
+  }
+
+  private mapPrice(r: any, routes?: RouteView[]): PriceRow {
     return {
       model: r.model,
       kind: r.kind,
       provider: r.provider,
+      protocol: r.protocol || (r.kind === 'search' ? 'bocha' : 'openai'),
       upstream_model: r.upstream_model ?? null,
       input_price_per_1m: num(r.input_price_per_1m),
       output_price_per_1m: num(r.output_price_per_1m),
+      price_per_call: num(r.price_per_call),
+      is_default: !!r.is_default,
       enabled: !!r.enabled,
+      ...(routes !== undefined ? { routes } : {}),
       created_at: iso(r.created_at) || undefined,
       updated_at: iso(r.updated_at) || undefined,
     };
   }
 
-  async listPrices(onlyEnabled = false): Promise<PriceRow[]> {
+  private async routesForModels(models: string[], includeDisabled = true): Promise<Map<string, RouteView[]>> {
+    const out = new Map<string, RouteView[]>();
+    if (!models.length) return out;
     const rows: any[] = await this.dataSource.query(
-      `SELECT model, kind, provider, upstream_model,
-              input_price_per_1m, output_price_per_1m, enabled, created_at, updated_at
+      `SELECT id, model, priority, endpoint_url, read_endpoint_url, upstream_model,
+              api_key_enc, auth_type, extra_headers, timeout_sec, enabled
+         FROM ces_ai_routes
+        WHERE model = ANY($1::text[])
+          ${includeDisabled ? '' : 'AND enabled = true'}
+        ORDER BY model ASC, priority ASC, id ASC`,
+      [models],
+    );
+    for (const r of rows) {
+      const arr = out.get(r.model) || [];
+      arr.push(this.mapRouteView(r));
+      out.set(r.model, arr);
+    }
+    return out;
+  }
+
+  async listPrices(onlyEnabled = false, withRoutes = true): Promise<PriceRow[]> {
+    const rows: any[] = await this.dataSource.query(
+      `SELECT model, kind, provider, protocol, upstream_model,
+              input_price_per_1m, output_price_per_1m, price_per_call, is_default,
+              enabled, created_at, updated_at
          FROM ces_ai_prices
         ${onlyEnabled ? 'WHERE enabled = true' : ''}
         ORDER BY kind ASC, model ASC`,
     );
-    return rows.map((r) => this.mapPrice(r));
+    if (!withRoutes || !rows.length) return rows.map((r) => this.mapPrice(r));
+    const routeMap = await this.routesForModels(rows.map((r) => r.model), !onlyEnabled);
+    return rows.map((r) => this.mapPrice(r, routeMap.get(r.model) || []));
   }
 
-  async getPrice(model: string): Promise<PriceRow | null> {
+  async getPrice(model: string, withRoutes = true): Promise<PriceRow | null> {
     const rows: any[] = await this.dataSource.query(
-      `SELECT model, kind, provider, upstream_model,
-              input_price_per_1m, output_price_per_1m, enabled, created_at, updated_at
+      `SELECT model, kind, provider, protocol, upstream_model,
+              input_price_per_1m, output_price_per_1m, price_per_call, is_default,
+              enabled, created_at, updated_at
          FROM ces_ai_prices WHERE model = $1 LIMIT 1`,
       [String(model || '')],
     );
-    return rows[0] ? this.mapPrice(rows[0]) : null;
+    if (!rows[0]) return null;
+    let routes: RouteView[] | undefined;
+    if (withRoutes) {
+      const rm = await this.routesForModels([rows[0].model], true);
+      routes = rm.get(rows[0].model) || [];
+    }
+    return this.mapPrice(rows[0], routes);
+  }
+
+  /** 网关用：只返回 enabled 路由，api_key 已解密（无加密 Key 时为空，由网关回退旧 env 通道）。 */
+  async getGatewayRoutes(model: string): Promise<GatewayRoute[]> {
+    const rows: any[] = await this.dataSource.query(
+      `SELECT id, priority, endpoint_url, read_endpoint_url, upstream_model,
+              api_key_enc, auth_type, extra_headers, timeout_sec, enabled
+         FROM ces_ai_routes
+        WHERE model = $1 AND enabled = true
+        ORDER BY priority ASC, id ASC`,
+      [String(model || '')],
+    );
+    return rows.map((r) => ({
+      id: Number(r.id),
+      priority: Number(r.priority) || 0,
+      endpoint_url: String(r.endpoint_url || ''),
+      read_endpoint_url: r.read_endpoint_url || null,
+      upstream_model: r.upstream_model || null,
+      api_key: decryptSecret(r.api_key_enc || ''),
+      auth_type: String(r.auth_type || 'bearer'),
+      extra_headers: (r.extra_headers && typeof r.extra_headers === 'object') ? r.extra_headers : {},
+      timeout_sec: Number(r.timeout_sec) || 60,
+      enabled: !!r.enabled,
+    }));
   }
 
   private validatePriceFields(body: any, partial: boolean): Record<string, any> {
@@ -244,17 +361,25 @@ export class CesService {
     }
     if (!partial || has('kind')) {
       const kind = String(body?.kind ?? '').trim();
-      if (kind !== 'chat' && kind !== 'embedding') {
-        throw new BadRequestException({ code: 'INVALID_KIND', message: '类型只能是 chat 或 embedding' });
+      if (kind !== 'chat' && kind !== 'embedding' && kind !== 'search') {
+        throw new BadRequestException({ code: 'INVALID_KIND', message: '类型只能是 chat / embedding / search' });
       }
-      out.kind = kind;
+      out.kind = kind as ModelKind;
     }
     if (!partial || has('provider')) {
-      const provider = String(body?.provider ?? '').trim().toLowerCase();
-      if (!PROVIDER_RE.test(provider)) {
+      const raw = String(body?.provider ?? '').trim().toLowerCase() || 'custom';
+      const provider = raw === 'custom' ? 'custom' : raw;
+      if (provider !== 'custom' && !PROVIDER_RE.test(provider)) {
         throw new BadRequestException({ code: 'INVALID_PROVIDER', message: '上游通道格式不合法' });
       }
       out.provider = provider;
+    }
+    if (has('protocol')) {
+      const protocol = String(body?.protocol ?? '').trim().toLowerCase();
+      if (protocol && protocol !== 'openai' && !SEARCH_PROTOCOLS.has(protocol)) {
+        throw new BadRequestException({ code: 'INVALID_PROTOCOL', message: '协议只支持 openai（对话/向量）或 bocha/tavily/serper/brave/exa（搜索）' });
+      }
+      out.protocol = protocol || 'openai';
     }
     if (has('upstream_model')) {
       const v = body.upstream_model;
@@ -262,13 +387,13 @@ export class CesService {
         out.upstream_model = null;
       } else {
         const s = String(v).trim();
-        if (s.length > 128 || !MODEL_RE.test(s)) {
+        if (s.length > 128 || !UPSTREAM_MODEL_RE.test(s)) {
           throw new BadRequestException({ code: 'INVALID_UPSTREAM_MODEL', message: '上游模型名不合法' });
         }
         out.upstream_model = s;
       }
     }
-    for (const k of ['input_price_per_1m', 'output_price_per_1m'] as const) {
+    for (const k of ['input_price_per_1m', 'output_price_per_1m', 'price_per_call'] as const) {
       if (!partial || has(k)) {
         const raw = body?.[k];
         const n = raw === '' || raw === null || raw === undefined ? 0 : Number(raw);
@@ -278,33 +403,201 @@ export class CesService {
         out[k] = round4(n);
       }
     }
-    if (has('enabled')) {
-      out.enabled = !!body.enabled;
-    }
+    if (has('is_default')) out.is_default = !!body.is_default;
+    if (has('enabled')) out.enabled = !!body.enabled;
     return out;
+  }
+
+  private normalizeProtocol(kind: ModelKind, protocolRaw: unknown): string {
+    if (kind === 'chat' || kind === 'embedding') return 'openai';
+    const p = String(protocolRaw || '').trim().toLowerCase() || 'bocha';
+    if (!SEARCH_PROTOCOLS.has(p)) {
+      throw new BadRequestException({ code: 'INVALID_PROTOCOL', message: '搜索模型协议只支持 bocha / tavily / serper / brave / exa' });
+    }
+    return p;
+  }
+
+  private defaultAuthFor(protocol: string, kind: ModelKind): string {
+    if (kind !== 'search') return 'bearer';
+    if (protocol === 'bocha') return 'bearer';
+    if (protocol === 'tavily') return 'body';
+    return 'x-api-key';
+  }
+
+  private validateRoute(raw: any, kind: ModelKind, protocol: string, idx: number): Record<string, any> {
+    const r = raw && typeof raw === 'object' ? raw : {};
+    const priorityRaw = r.priority === '' || r.priority === null || r.priority === undefined ? idx : r.priority;
+    const priority = Number(priorityRaw);
+    if (!Number.isInteger(priority) || priority < 0 || priority > 99) {
+      throw new BadRequestException({ code: 'INVALID_ROUTE_PRIORITY', message: `第 ${idx + 1} 条接口优先级需为 0–99 的整数（0=主接口，1起=备用）` });
+    }
+    const endpoint = String(r.endpoint_url ?? '').trim();
+    if (!endpoint || endpoint.length > 1000 || !/^https?:\/\//i.test(endpoint)) {
+      throw new BadRequestException({ code: 'INVALID_ROUTE_URL', message: `第 ${idx + 1} 条接口 URL 必填，且必须以 http:// 或 https:// 开头` });
+    }
+    const readRaw = r.read_endpoint_url === null || r.read_endpoint_url === undefined ? '' : String(r.read_endpoint_url).trim();
+    if (readRaw && (readRaw.length > 1000 || !/^https?:\/\//i.test(readRaw))) {
+      throw new BadRequestException({ code: 'INVALID_ROUTE_URL', message: `第 ${idx + 1} 条阅读接口 URL 格式不合法` });
+    }
+    const upRaw = r.upstream_model === null || r.upstream_model === undefined ? '' : String(r.upstream_model).trim();
+    if (upRaw && !UPSTREAM_MODEL_RE.test(upRaw)) {
+      throw new BadRequestException({ code: 'INVALID_UPSTREAM_MODEL', message: `第 ${idx + 1} 条上游模型名不合法` });
+    }
+    const authRaw = String(r.auth_type || '').trim() || this.defaultAuthFor(protocol, kind);
+    if (!AUTH_TYPES.has(authRaw)) {
+      throw new BadRequestException({ code: 'INVALID_AUTH_TYPE', message: `第 ${idx + 1} 条鉴权方式不合法` });
+    }
+    const timeoutRaw = r.timeout_sec === '' || r.timeout_sec === null || r.timeout_sec === undefined ? 60 : Number(r.timeout_sec);
+    if (!Number.isFinite(timeoutRaw) || timeoutRaw < 1 || timeoutRaw > 170) {
+      throw new BadRequestException({ code: 'INVALID_TIMEOUT', message: `第 ${idx + 1} 条超时需为 1–170 秒` });
+    }
+    const headersRaw = r.extra_headers;
+    const headers: Record<string, string> = {};
+    if (headersRaw !== undefined && headersRaw !== null) {
+      if (typeof headersRaw !== 'object' || Array.isArray(headersRaw)) {
+        throw new BadRequestException({ code: 'INVALID_HEADERS', message: `第 ${idx + 1} 条额外请求头需为对象` });
+      }
+      for (const [k, v] of Object.entries(headersRaw)) {
+        const kk = String(k).trim();
+        if (!kk || !/^[A-Za-z0-9-]{1,64}$/.test(kk)) continue;
+        headers[kk] = String(v ?? '').slice(0, 500);
+      }
+    }
+    return {
+      id: r.id === undefined || r.id === null || r.id === '' ? null : Number(r.id),
+      priority,
+      endpoint_url: endpoint,
+      read_endpoint_url: readRaw || null,
+      upstream_model: upRaw || null,
+      auth_type: authRaw,
+      extra_headers: headers,
+      timeout_sec: Math.floor(timeoutRaw),
+      enabled: r.enabled === undefined ? true : !!r.enabled,
+      api_key_raw: typeof r.api_key === 'string' ? r.api_key.trim() : '',
+    };
+  }
+
+  private async saveRoutes(model: string, kind: ModelKind, protocol: string, routesInput: any[]): Promise<void> {
+    if (!Array.isArray(routesInput) || routesInput.length === 0) {
+      throw new BadRequestException({ code: 'ROUTES_REQUIRED', message: '至少配置一条接口（主接口 URL 必填）' });
+    }
+    const oldRows: any[] = await this.dataSource.query(
+      `SELECT id, api_key_enc, read_endpoint_url, extra_headers FROM ces_ai_routes WHERE model = $1`,
+      [model],
+    );
+    const oldById = new Map<number, any>();
+    for (const row of oldRows) oldById.set(Number(row.id), row);
+    const seen = new Set<number>();
+    const rows: any[] = routesInput.map((raw, idx) => {
+      const r = this.validateRoute(raw, kind, protocol, idx);
+      const input = raw && typeof raw === 'object' ? raw : {};
+      const old = r.id ? oldById.get(r.id) : null;
+      if (seen.has(r.priority)) {
+        throw new BadRequestException({ code: 'DUPLICATE_ROUTE_PRIORITY', message: `接口优先级 ${r.priority} 重复（0=主接口，1起=备用）` });
+      }
+      seen.add(r.priority);
+      // 后台表单不提交阅读接口 URL / 额外请求头时，按路由 id 保留旧值，避免一次编辑把它们清空
+      if (old && input.read_endpoint_url === undefined) {
+        r.read_endpoint_url = old.read_endpoint_url || null;
+      }
+      if (old && input.extra_headers === undefined) {
+        r.extra_headers = old.extra_headers && typeof old.extra_headers === 'object' ? old.extra_headers : {};
+      }
+      let enc = '';
+      const rawKey = r.api_key_raw;
+      if (rawKey && !rawKey.includes('****')) {
+        enc = encryptSecret(rawKey);
+      } else if (old) {
+        enc = String(old.api_key_enc || '');
+      }
+      return { ...r, api_key_enc: enc };
+    });
+    await this.dataSource.transaction(async (mgr) => {
+      await mgr.query(`DELETE FROM ces_ai_routes WHERE model = $1`, [model]);
+      for (const r of rows) {
+        await mgr.query(
+          `INSERT INTO ces_ai_routes
+             (model, priority, endpoint_url, read_endpoint_url, upstream_model, api_key_enc,
+              auth_type, extra_headers, timeout_sec, enabled)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10)`,
+          [
+            model, r.priority, r.endpoint_url, r.read_endpoint_url, r.upstream_model,
+            r.api_key_enc || null, r.auth_type, JSON.stringify(r.extra_headers || {}),
+            r.timeout_sec, r.enabled,
+          ],
+        );
+      }
+    });
+  }
+
+  private legacyRouteForProvider(providerRaw: string, upstreamModel: string | null): any | null {
+    const provider = String(providerRaw || '').trim().toLowerCase();
+    const base = DEFAULT_LEGACY_BASE[provider];
+    if (!base) return null;
+    return {
+      priority: 0,
+      endpoint_url: base,
+      upstream_model: upstreamModel || null,
+      auth_type: 'bearer',
+      timeout_sec: 60,
+      enabled: true,
+      api_key: '',
+    };
+  }
+
+  private async clearOtherDefaults(model: string, kind: ModelKind): Promise<void> {
+    await this.dataSource.query(
+      `UPDATE ces_ai_prices SET is_default = false, updated_at = now()
+        WHERE kind = $1 AND model <> $2 AND is_default = true`,
+      [kind, model],
+    );
   }
 
   async createPrice(body: any): Promise<PriceRow> {
     const v = this.validatePriceFields(body || {}, false);
+    const kind = v.kind as ModelKind;
+    v.protocol = this.normalizeProtocol(kind, v.protocol);
+    v.provider = v.provider || 'custom';
+    if (kind === 'search') {
+      v.input_price_per_1m = 0;
+      v.output_price_per_1m = 0;
+    } else if (kind === 'embedding') {
+      v.output_price_per_1m = 0;
+      v.price_per_call = 0;
+    } else {
+      v.price_per_call = 0;
+    }
     const exist: any[] = await this.dataSource.query(
       `SELECT 1 FROM ces_ai_prices WHERE model = $1 LIMIT 1`,
       [v.model],
     );
     if (exist.length) throw new ConflictException({ code: 'MODEL_EXISTS', message: '该模型已存在' });
+    let routesInput = body?.routes;
+    if (!Array.isArray(routesInput) || routesInput.length === 0) {
+      const legacy = this.legacyRouteForProvider(v.provider, v.upstream_model ?? null);
+      if (legacy) routesInput = [legacy];
+    }
+    if (!Array.isArray(routesInput) || routesInput.length === 0) {
+      throw new BadRequestException({ code: 'ROUTES_REQUIRED', message: '请至少配置一条接口（接口 URL + 模型名）' });
+    }
+    const defRows: any[] = await this.dataSource.query(
+      `SELECT 1 FROM ces_ai_prices WHERE kind = $1 AND is_default = true LIMIT 1`,
+      [kind],
+    );
+    const makeDefault = v.is_default === true || defRows.length === 0;
+    if (makeDefault) await this.clearOtherDefaults(v.model, kind);
     await this.dataSource.query(
       `INSERT INTO ces_ai_prices
-         (model, kind, provider, upstream_model, input_price_per_1m, output_price_per_1m, enabled)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+         (model, kind, provider, protocol, upstream_model, input_price_per_1m, output_price_per_1m,
+          price_per_call, is_default, enabled)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
       [
-        v.model,
-        v.kind,
-        v.provider,
-        v.upstream_model ?? null,
-        v.input_price_per_1m ?? 0,
-        v.output_price_per_1m ?? 0,
-        v.enabled === undefined ? true : v.enabled,
+        v.model, kind, v.provider, v.protocol, v.upstream_model ?? null,
+        v.input_price_per_1m ?? 0, v.output_price_per_1m ?? 0, v.price_per_call ?? 0,
+        makeDefault, v.enabled === undefined ? true : v.enabled,
       ],
     );
+    await this.saveRoutes(v.model, kind, v.protocol, routesInput);
     return (await this.getPrice(v.model)) as PriceRow;
   }
 
@@ -312,26 +605,65 @@ export class CesService {
     const old = await this.getPrice(model);
     if (!old) throw new NotFoundException({ code: 'MODEL_NOT_FOUND', message: '模型不存在' });
     const v = this.validatePriceFields(body || {}, true);
+    const kind = (v.kind || old.kind) as ModelKind;
+    if (Object.prototype.hasOwnProperty.call(v, 'kind')) v.kind = kind;
+    if (Object.prototype.hasOwnProperty.call(v, 'protocol') || Object.prototype.hasOwnProperty.call(v, 'kind')) {
+      v.protocol = this.normalizeProtocol(kind, v.protocol ?? (kind === old.kind ? old.protocol : undefined));
+    }
+    // 价格字段按类型归零，避免切换类型残留错价
+    if (kind === 'search') {
+      if (v.input_price_per_1m !== undefined) v.input_price_per_1m = 0;
+      if (v.output_price_per_1m !== undefined) v.output_price_per_1m = 0;
+    } else if (kind === 'embedding') {
+      if (v.output_price_per_1m !== undefined) v.output_price_per_1m = 0;
+      if (v.price_per_call !== undefined) v.price_per_call = 0;
+    } else {
+      if (v.price_per_call !== undefined) v.price_per_call = 0;
+    }
     const sets: string[] = [];
     const vals: any[] = [];
     let idx = 1;
-    for (const k of ['kind', 'provider', 'upstream_model', 'input_price_per_1m', 'output_price_per_1m', 'enabled']) {
+    for (const k of [
+      'kind', 'provider', 'protocol', 'upstream_model', 'input_price_per_1m',
+      'output_price_per_1m', 'price_per_call', 'is_default', 'enabled',
+    ]) {
       if (Object.prototype.hasOwnProperty.call(v, k)) {
         sets.push(`${k} = $${idx++}`);
         vals.push(v[k]);
       }
     }
-    if (!sets.length) return old;
-    vals.push(model);
-    await this.dataSource.query(
-      `UPDATE ces_ai_prices SET ${sets.join(', ')}, updated_at = now()
-        WHERE model = $${idx}`,
-      vals,
-    );
+    if (v.is_default === true) await this.clearOtherDefaults(model, kind);
+    if (sets.length) {
+      vals.push(model);
+      await this.dataSource.query(
+        `UPDATE ces_ai_prices SET ${sets.join(', ')}, updated_at = now()
+          WHERE model = $${idx}`,
+        vals,
+      );
+    }
+    if (Array.isArray(body?.routes)) {
+      const protocol = v.protocol || old.protocol || this.normalizeProtocol(kind, undefined);
+      await this.saveRoutes(model, kind, protocol, body.routes);
+    } else if (Object.prototype.hasOwnProperty.call(v, 'kind') || Object.prototype.hasOwnProperty.call(v, 'protocol')) {
+      // 只改类型/协议时，把现有路由按新协议重存（校验优先级/URL 不变）
+      const cur = (old.routes || []).map((r) => ({
+        id: r.id,
+        priority: r.priority,
+        endpoint_url: r.endpoint_url,
+        read_endpoint_url: r.read_endpoint_url,
+        upstream_model: r.upstream_model,
+        auth_type: r.auth_type,
+        extra_headers: r.extra_headers,
+        timeout_sec: r.timeout_sec,
+        enabled: r.enabled,
+        api_key: '',
+      }));
+      if (cur.length) await this.saveRoutes(model, kind, v.protocol || old.protocol || this.normalizeProtocol(kind, undefined), cur);
+    }
     return (await this.getPrice(model)) as PriceRow;
   }
 
-  /** 有历史用量 → 只停用（历史账单不可断）；无历史 → 物理删除 */
+  /** 有历史用量 → 只停用（历史账单不可断）；无历史 → 物理删除（路由级联删除） */
   async deletePrice(model: string): Promise<{ deleted: boolean; disabled: boolean; model: string; message: string }> {
     const old = await this.getPrice(model);
     if (!old) throw new NotFoundException({ code: 'MODEL_NOT_FOUND', message: '模型不存在' });
@@ -341,7 +673,7 @@ export class CesService {
     );
     if (used.length) {
       await this.dataSource.query(
-        `UPDATE ces_ai_prices SET enabled = false, updated_at = now() WHERE model = $1`,
+        `UPDATE ces_ai_prices SET enabled = false, is_default = false, updated_at = now() WHERE model = $1`,
         [model],
       );
       return {
@@ -409,6 +741,31 @@ export class CesService {
     };
   }
 
+  /** 下发给 CES 的模型清单（不含接口 URL / Key / 路由） */
+  modelCatalog(prices: PriceRow[]): Record<string, any> {
+    const items = prices.map((p) => ({
+      model: p.model,
+      kind: p.kind,
+      protocol: p.protocol,
+      is_default: !!p.is_default,
+      enabled: !!p.enabled,
+      input_price_per_1m: p.input_price_per_1m,
+      output_price_per_1m: p.output_price_per_1m,
+      price_per_call: p.price_per_call,
+    }));
+    const pickDefault = (kind: ModelKind) =>
+      items.find((p) => p.kind === kind && p.is_default)?.model ||
+      items.find((p) => p.kind === kind)?.model || null;
+    return {
+      models: items,
+      prices: items,
+      default_chat_model: pickDefault('chat'),
+      default_embedding_model: pickDefault('embedding'),
+      default_search_model: pickDefault('search'),
+      default_model: pickDefault('chat'),
+    };
+  }
+
   /** GET /api/ces/device/check —— 任意情况 2xx 返回，结果看 body（CES 客户端契约） */
   async deviceCheck(body: any): Promise<Record<string, any>> {
     const auth = await this.authenticate(body?.device_token, body?.device_id);
@@ -448,13 +805,7 @@ export class CesService {
         today_tokens: ai.today_tokens,
         today_cost_cny: ai.today_cost_cny,
         by_model: ai.by_model,
-        default_model: prices.find((p) => p.kind === 'chat')?.model || null,
-        prices: prices.map((p) => ({
-          model: p.model,
-          kind: p.kind,
-          input_price_per_1m: p.input_price_per_1m,
-          output_price_per_1m: p.output_price_per_1m,
-        })),
+        ...this.modelCatalog(prices),
       },
     };
   }
@@ -675,7 +1026,7 @@ export class CesService {
   async recordUsage(entry: {
     userId: string;
     deviceId: string;
-    kind: 'chat' | 'embedding';
+    kind: 'chat' | 'embedding' | 'search';
     model: string;
     promptTokens: number;
     cacheHitTokens: number;
@@ -683,23 +1034,34 @@ export class CesService {
     totalTokens: number;
     inputPrice: number;
     outputPrice: number;
+    billingUnit?: 'token' | 'call';
+    calls?: number;
+    callPrice?: number;
+    routeId?: number | null;
     status: 'ok' | 'error';
     errorCode?: string | null;
     requestId?: string;
   }): Promise<number> {
+    const billingUnit: 'token' | 'call' =
+      entry.billingUnit || (entry.kind === 'search' ? 'call' : 'token');
+    const calls = Math.max(1, Math.floor(entry.calls || 1));
+    const callPrice = Math.max(0, Number(entry.callPrice || 0));
     const cost =
       entry.status === 'ok'
-        ? round4(
-            (entry.promptTokens / 1e6) * entry.inputPrice +
-              (entry.completionTokens / 1e6) * entry.outputPrice,
-          )
+        ? billingUnit === 'call'
+          ? round4(calls * callPrice)
+          : round4(
+              (entry.promptTokens / 1e6) * entry.inputPrice +
+                (entry.completionTokens / 1e6) * entry.outputPrice,
+            )
         : 0;
     try {
       await this.dataSource.query(
         `INSERT INTO ces_ai_usage
            (user_id, device_id, kind, model, prompt_tokens, cache_hit_tokens, completion_tokens,
-            total_tokens, input_price_snapshot, output_price_snapshot, cost_cny, status, error_code, request_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+            total_tokens, input_price_snapshot, output_price_snapshot, cost_cny, status, error_code,
+            request_id, billing_unit, calls, call_price_snapshot, route_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
         [
           entry.userId,
           entry.deviceId,
@@ -715,6 +1077,10 @@ export class CesService {
           entry.status,
           entry.errorCode || null,
           entry.requestId || randomUUID(),
+          billingUnit,
+          calls,
+          callPrice,
+          entry.routeId ?? null,
         ],
       );
     } catch (e: any) {

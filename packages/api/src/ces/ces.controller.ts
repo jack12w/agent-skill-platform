@@ -20,7 +20,9 @@ import { CesService } from './ces.service';
  *   POST /api/ces/device/check          设备授权/订阅/用量检查（始终 200，看 body.valid）
  *   POST /api/ces/ai/chat/completions   OpenAI 兼容对话，走平台上游 key，按 token 记账
  *   POST /api/ces/ai/embeddings         OpenAI 兼容向量
- *   GET  /api/ces/ai/me                 本设备归属客户的用量摘要 + 当前价格表
+ *   POST /api/ces/ai/search             搜索模型网关（按次计费）
+ *   POST /api/ces/ai/read               搜索模型正文阅读（可选，按次计费）
+ *   GET  /api/ces/ai/me                 本设备归属客户的用量摘要 + 当前模型清单/价格表
  *
  * 说明：不挂 AuthGuard（这些调用来自客户电脑上的 CES 引擎，不是平台用户会话）；
  * 每次调用都自行校验 X-CES-Device-Id / X-CES-Device-Token（device/check 用 body 里的字段）。
@@ -54,6 +56,20 @@ export class CesController {
     return this.ai.embeddings(req.headers as Record<string, any>, body || {});
   }
 
+  @Post('ai/search')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  search(@Req() req: Request, @Body() body: any) {
+    return this.ai.search(req.headers as Record<string, any>, body || {});
+  }
+
+  @Post('ai/read')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  readUrl(@Req() req: Request, @Body() body: any) {
+    return this.ai.readUrl(req.headers as Record<string, any>, body || {});
+  }
+
   @Get('ai/me')
   @Header('Cache-Control', 'no-store')
   async me(
@@ -72,7 +88,8 @@ export class CesController {
     }
     const [ai, prices] = await Promise.all([
       this.ces.overviewForUser(auth.userId),
-      this.ces.listPrices(true),
+      // 设备侧只需要模型清单，不取接口路由（避免无谓解密路由 Key）
+      this.ces.listPrices(true, false),
     ]);
     return {
       owner_user_id: auth.userId,
@@ -80,13 +97,7 @@ export class CesController {
       plugin: auth.plugin,
       ai: {
         ...ai,
-        default_model: prices.find((p) => p.kind === 'chat')?.model || null,
-        prices: prices.map((p) => ({
-          model: p.model,
-          kind: p.kind,
-          input_price_per_1m: p.input_price_per_1m,
-          output_price_per_1m: p.output_price_per_1m,
-        })),
+        ...this.ces.modelCatalog(prices),
       },
     };
   }
