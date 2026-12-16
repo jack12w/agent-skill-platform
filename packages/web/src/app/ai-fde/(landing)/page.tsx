@@ -9,7 +9,7 @@ import { COURSES, FAQS } from '../data';
  *
  * 页面结构是一条漏斗，不是两个并列板块：
  *   S1 双轨分流（免费学 / 付费做）→ S2 四堂工具卡 → S2.5「学完还是不行」的付费出口
- *   → S3 FDE 派驻交付（案例前置 → 不接的单 → 诊断门票 + L1/L2/L3 + 交付机制 + FAQ + 预约表单）
+ *   → S3 FDE 派驻交付（不接的单 → 案例 → 诊断门票 + L1/L2/L3 + 交付机制 + FAQ + 预约表单）
  *   → S4 自己学 vs 找人做 对照表
  *
  * 口径约束（2026-12-02 定）：
@@ -45,9 +45,36 @@ const PRICE_ITEMS = [
 ];
 
 const CASES = [
-  ['食品粮油 · 年营收 3 个亿', '线上商城系统与线下餐饮系统的 AI 转型升级，解决了客户供应商管理与客户管理问题，积分兑换系统。原本服务大客户 3 家，升级后服务 10+ 家', '交付期 8 周 · L3 定制'],
-  ['食品包装 · 成熟业务团队', '实现了国际站业务自动跟进、持续跟进、公海盘活全链路大循环系统，可以快速看到 AI 是如何帮我们跟进客户与沟通，解决持续跟单问题。', '交付期 4 周 · L2 陪跑'],
-  ['成人用品 · 老板亲自操盘', '把多渠道客户接待与识别交给 AI，业务有更多时间服务大客户；给服装项目增加了一个试衣系统，客户上传头像就能在线试穿；给社媒系统增加了一个多渠道效果数据汇总，让专员可以快速知道什么样品的作用能成为爆款。', '交付期 4 周 · L2 陪跑'],
+  {
+    tag: '食品粮油 · 年营收 3 个亿',
+    headline: '线上商城与线下餐饮系统 AI 升级，服务大客户从 3 家做到 10+ 家',
+    rows: [
+      ['卡在哪', '线上商城系统与线下餐饮系统各自为政，客户管理与供应商管理分散，积分兑换等日常动作靠人工；团队人力有限，原本只能服务 3 家大客户。'],
+      ['做了什么', '对两套系统做 AI 转型升级：把客户管理、供应商管理接通，接入积分兑换系统，重复的登记、查询、跟进与兑换动作交给 AI 处理。'],
+      ['结果', '原本服务大客户 3 家，升级后服务 10+ 家；客户、供应商、积分兑换在同一套体系里跑。'],
+    ],
+    meta: '交付期 8 周 · L3 定制',
+  },
+  {
+    tag: '食品包装 · 成熟业务团队',
+    headline: '国际站全链路大循环：自动跟进、持续跟进、公海盘活',
+    rows: [
+      ['卡在哪', '持续跟单靠人记，询盘回完一轮就断档；沉默客户沉进公海没人回捞，也说不清 AI 到底有没有在帮团队跟进、沟通到哪一步。'],
+      ['做了什么', '搭国际站业务自动跟进、持续跟进、公海盘活的全链路大循环系统：按规则自动跟进与持续触达，沉默客户回到公海再激活；跟进过程与沟通记录可见，能快速看到 AI 如何帮团队跟进客户与沟通。'],
+      ['结果', '持续跟单问题解决，跟进从“靠人记”变成全链路自动循环，过程可查、可复盘。'],
+    ],
+    meta: '交付期 4 周 · L2 标准',
+  },
+  {
+    tag: '多业务线 · 老板亲自操盘',
+    headline: '多渠道客户接待与识别交给 AI，服装、社媒业务各补一块能力',
+    rows: [
+      ['卡在哪', '老板亲自操盘多个项目，多渠道客户接待与识别占掉大量时间，本该花时间服务的是大客户；服装项目缺线上试穿体验，社媒效果数据散在各处。'],
+      ['做了什么', '把多渠道客户接待与识别交给 AI；给服装项目加在线试衣系统，客户上传头像就能在线试穿；给社媒系统加多渠道效果数据汇总，让专员快速知道什么样品能成为爆款。'],
+      ['结果', '业务有更多时间服务大客户；试衣体验和社媒效果汇总直接接到业务流程里。'],
+    ],
+    meta: '交付期 4 周 · L2 标准',
+  },
 ];
 
 const COMPARE = [
@@ -368,22 +395,6 @@ export default function AiFdePage() {
             卖的不是账号、不是课程、也不是代运营，是<b className="text-white">能跑起来的 AI 工作流和增长结果</b>。
           </p>
 
-          {/* 做过什么（红框位置：先给结果证据，再讲筛选门槛） */}
-          <div className="mt-9">
-            <div className="flex items-end justify-between gap-3 flex-wrap mb-4">
-              <h3 className="text-base font-bold">做过什么</h3>
-            </div>
-            <div className="grid md:grid-cols-3 gap-4">
-              {CASES.map(([tag, text, meta]) => (
-                <div key={tag} className="rounded-xl bg-white/[0.06] border border-white/10 p-5 flex flex-col">
-                  <div className="text-[11px] text-accent-300 font-medium">{tag}</div>
-                  <div className="text-[13.5px] font-medium leading-relaxed mt-2 flex-1">{text}</div>
-                  <div className="mt-3.5 pt-3 border-t border-white/10 text-[11px] text-white/50">{meta}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
           {/* 我们不接这样的单 */}
           <div className="mt-8 grid sm:grid-cols-3 gap-3 max-w-[880px]">
             {['只想买个账号，不投入团队和流程的', '还没形成稳定产品、报价与交付能力的', '不想改经营方式，只要业绩承诺的'].map((x) => (
@@ -394,6 +405,34 @@ export default function AiFdePage() {
             ))}
           </div>
           <p className="text-xs text-white/40 mt-3">选择服务对象，本身就是我们对交付质量的承诺。</p>
+
+          {/* 做过什么（红框位置：先讲我们接什么，再给结果证据） */}
+          <div className="mt-10">
+            <div className="flex items-end justify-between gap-3 flex-wrap mb-4">
+              <div>
+                <h3 className="text-base font-bold">做过什么</h3>
+                <p className="text-[12px] text-white/50 mt-1">三条已交付案例：卡在哪、我们做了什么、最后变成什么样。</p>
+              </div>
+              <span className="text-[11px] text-white/40">按行业脱敏呈现</span>
+            </div>
+            <div className="grid md:grid-cols-3 gap-4">
+              {CASES.map((c) => (
+                <div key={c.tag} className="rounded-xl bg-white/[0.06] border border-white/10 p-5 flex flex-col">
+                  <div className="text-[11px] text-accent-300 font-medium">{c.tag}</div>
+                  <div className="text-[14.5px] font-semibold leading-relaxed mt-1.5">{c.headline}</div>
+                  <dl className="mt-3.5 space-y-2.5 flex-1">
+                    {c.rows.map(([k, v]) => (
+                      <div key={k}>
+                        <dt className="text-[11px] font-semibold tracking-wide text-white/55">{k}</dt>
+                        <dd className="text-[12px] text-white/70 leading-relaxed mt-0.5">{v}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="mt-3.5 pt-3 border-t border-white/10 text-[11px] text-white/50">{c.meta}</div>
+                </div>
+              ))}
+            </div>
+          </div>
 
           {/* 门票：诊断 */}
           <div className="mt-12 rounded-2xl bg-gradient-to-r from-accent-500/15 to-brand-500/10 border border-accent-400/40 p-5 md:p-6 relative overflow-hidden">
