@@ -137,6 +137,12 @@ export default function HubCesAiPage() {
   const [form, setForm] = useState<PriceForm | null>(null);
   const [formErr, setFormErr] = useState('');
   const [saving, setSaving] = useState(false);
+  // 上游实时可用模型（DeepSeek GET /models；百炼给预设），供「上游模型名」直接选
+  const [upModels, setUpModels] = useState<Array<{ id: string; owned_by?: string; name?: string }>>([]);
+  const [upLoading, setUpLoading] = useState(false);
+  const [upMsg, setUpMsg] = useState('');
+  const [upErr, setUpErr] = useState('');
+  const upSeq = useRef(0);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -195,6 +201,52 @@ export default function HubCesAiPage() {
 
   useEffect(() => { loadOverview(); }, [loadOverview]);
   useEffect(() => { if (tab === 'prices') loadPrices(); }, [tab, loadPrices]);
+
+  const loadUpstream = useCallback(async (providerRaw: string, refresh = false) => {
+    const token = getToken();
+    if (!token) return;
+    const provider = (providerRaw || '').trim().toLowerCase() || 'deepseek';
+    const seq = ++upSeq.current;
+    setUpLoading(true);
+    setUpErr('');
+    try {
+      const qs = new URLSearchParams({ provider });
+      if (refresh) qs.set('refresh', '1');
+      const r = await fetch(`/api/admin/ces/ai/upstream-models?${qs.toString()}`, {
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const d = await r.json().catch(() => ({}));
+      if (seq !== upSeq.current) return;
+      if (!r.ok) {
+        throw new Error(d?.error?.message || d?.message || `拉取上游模型失败（${r.status}）`);
+      }
+      const list = Array.isArray(d.models) ? d.models : [];
+      setUpModels(list);
+      if (d.configured === false) {
+        setUpMsg(d.message || '未配置上游密钥，可先手填上游模型名');
+      } else {
+        setUpMsg(d.message || `已从上游拉取 ${list.length} 个可用模型，可直接选择或手填`);
+      }
+    } catch (e: any) {
+      if (seq !== upSeq.current) return;
+      setUpModels([]);
+      setUpErr(e?.message || '拉取上游模型失败');
+    } finally {
+      if (seq === upSeq.current) setUpLoading(false);
+    }
+  }, []);
+
+  const formProvider = form?.provider || '';
+  const formOpen = !!form;
+  useEffect(() => {
+    if (!formOpen) return;
+    setUpModels([]);
+    setUpMsg('');
+    setUpErr('');
+    const t = setTimeout(() => loadUpstream(formProvider), 350);
+    return () => clearTimeout(t);
+  }, [formOpen, formProvider, loadUpstream]);
 
   const loadDetail = useCallback(async (userId: string, from?: string, to?: string) => {
     const token = getToken();
@@ -699,13 +751,45 @@ export default function HubCesAiPage() {
                 </div>
               </div>
               <div>
-                <label className="block text-[11px] text-neutral-500 mb-1">上游模型名（选填；留空 = 与模型名相同）</label>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[11px] text-neutral-500">上游模型名（选填；留空 = 与模型名相同）</label>
+                  <button
+                    type="button"
+                    onClick={() => loadUpstream(form.provider, true)}
+                    disabled={upLoading}
+                    className="text-[11px] font-medium text-brand-600 hover:text-brand-800 disabled:opacity-50"
+                  >
+                    {upLoading ? '拉取中…' : '从上游拉取模型列表'}
+                  </button>
+                </div>
                 <input
                   value={form.upstream_model}
-                  onChange={(e) => setForm({ ...form, upstream_model: e.target.value })}
-                  placeholder="如 deepseek-v4-pro"
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setForm((f) => {
+                      if (!f) return f;
+                      const next = { ...f, upstream_model: v };
+                      // 新增模型时：先选了上游模型则自动带出对外模型名（可再改）
+                      if (f.isNew && !f.model.trim() && v.trim()) next.model = v.trim();
+                      return next;
+                    });
+                  }}
+                  list="ces-upstream-model-list"
+                  placeholder="如 deepseek-v4-flash（点右上角拉取）"
                   className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm font-mono focus:border-brand-400 focus:outline-none"
                 />
+                <datalist id="ces-upstream-model-list">
+                  {upModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name ? `${m.name}${m.owned_by ? ' · ' + m.owned_by : ''}` : m.owned_by || m.id}
+                    </option>
+                  ))}
+                </datalist>
+                {upErr ? (
+                  <p className="mt-1 text-[11px] text-red-600">{upErr}</p>
+                ) : upMsg ? (
+                  <p className="mt-1 text-[11px] text-neutral-500">{upMsg}</p>
+                ) : null}
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>

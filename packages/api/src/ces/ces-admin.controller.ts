@@ -13,6 +13,7 @@ import {
 import { AuthGuard } from '../auth/auth.guard';
 import { AdminGuard } from '../common/admin.guard';
 import { CesService } from './ces.service';
+import { CesAiService } from './ces-ai.service';
 
 /**
  * CES 业务中台后台接口（厂商侧，需平台管理员）。
@@ -24,13 +25,17 @@ import { CesService } from './ces.service';
  *   POST   /api/admin/ces/ai/prices          新增模型
  *   PUT    /api/admin/ces/ai/prices          编辑模型（body 带 model 定位，避免模型名含 `/` 破坏路径）
  *   DELETE /api/admin/ces/ai/prices?model=   删除模型（有历史用量 → 只停用）
+ *   GET    /api/admin/ces/ai/upstream-models?provider=&refresh=  从上游拉取可用模型列表（选模型用）
  *
  * 只读接口全部 no-store（实时账单，不能被缓存成旧数据）。
  */
 @Controller('admin/ces/ai')
 @UseGuards(AuthGuard, AdminGuard)
 export class CesAdminController {
-  constructor(private readonly ces: CesService) {}
+  constructor(
+    private readonly ces: CesService,
+    private readonly cesAi: CesAiService,
+  ) {}
 
   @Get('overview')
   @Header('Cache-Control', 'no-store')
@@ -46,6 +51,12 @@ export class CesAdminController {
     @Query('to') to?: string,
   ) {
     return this.ces.adminUsageDetail({ user_id: userId, from, to });
+  }
+
+  @Get('upstream-models')
+  @Header('Cache-Control', 'no-store')
+  upstreamModels(@Query('provider') provider?: string, @Query('refresh') refresh?: string) {
+    return this.cesAi.listUpstreamModels(provider || 'deepseek', refresh === '1' || refresh === 'true');
   }
 
   @Get('prices')

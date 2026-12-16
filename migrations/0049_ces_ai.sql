@@ -24,10 +24,15 @@ CREATE TABLE IF NOT EXISTS ces_ai_prices (
 
 -- 初始定价：文本模型 输入 ¥2.5 / 输出 ¥10 每百万 token（2026-12-16 确认）；
 -- embedding 暂按成本价 ¥0.5 / 输出 0（后台可改）。已存在则不覆盖（重复跑迁移不重置后台改过的价）。
+-- 注意 upstream_model 必须是上游真实模型 ID：
+--   deepseek 现行模型为 deepseek-v4-flash / deepseek-v4-pro（deepseek-chat/reasoner 已于 2026-07-24 弃用）；
+--   对外模型名 deepseek-flash 只是展示/计费档位名，上游必须映射到真实 ID，否则上游 404。
+--   百炼(compatible-mode) 的 embedding 模型名即 text-embedding-v3，可原样透传。
+-- 后台 /hub/ces-ai 添加/编辑模型时可点「从上游拉取模型列表」直接选（DeepSeek 支持 GET /models）。
 INSERT INTO ces_ai_prices (model, kind, provider, upstream_model, input_price_per_1m, output_price_per_1m)
 VALUES
-  ('deepseek-flash', 'chat', 'deepseek', NULL, 2.5, 10.0),
-  ('text-embedding-v3', 'embedding', 'dashscope', NULL, 0.5, 0)
+  ('deepseek-flash', 'chat', 'deepseek', 'deepseek-v4-flash', 2.5, 10.0),
+  ('text-embedding-v3', 'embedding', 'dashscope', 'text-embedding-v3', 0.5, 0)
 ON CONFLICT (model) DO NOTHING;
 
 CREATE TABLE IF NOT EXISTS ces_ai_usage (
