@@ -71,6 +71,11 @@ const READONLY_WHITELIST = [
 const CREDENTIALED_POST_WHITELIST = [
   '/api/plugins/auth/poll',
   '/api/plugins/entitlement',
+  // CES 业务中台：每次调用都必须携带设备令牌（X-CES-Device-Token，服务端按 sha256 校验），
+  // 且 ces 模块内部另有每设备每分钟限流；引擎批量分析/向量化时避免被按 IP 的 120/min 误伤。
+  '/api/ces/device/check',
+  '/api/ces/ai/chat/completions',
+  '/api/ces/ai/embeddings',
 ];
 
 /** 是否命中只读白名单（仅 GET/HEAD，写操作一律不豁免） */

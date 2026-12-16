@@ -629,6 +629,7 @@ const zh = {
     teams: '团队管理',
     feedbacks: '反馈建议',
     fdeLeads: 'FDE 预约',
+    cesAi: 'CES 客户用量',
     logs: '操作日志',
     settings: '系统设置',
     published: '已发布',

@@ -70,9 +70,12 @@ async function bootstrap() {
     next();
   });
 
-  // ── 全局超时中间件：每个请求最多 30s ──────
-  app.use((_req, res: any, next: () => void) => {
-    res.setTimeout(30_000, () => {
+  // ── 全局超时中间件：每个请求默认最多 30s ──────
+  // CES AI 网关（/api/ces/ai/*）上游大模型可能超过 30s，仅该路径放宽到 180s，其余路径保持 30s 不变。
+  app.use((req, res: any, next: () => void) => {
+    const path = String(req.originalUrl || req.url || '');
+    const limit = path.startsWith('/api/ces/ai/') ? 180_000 : 30_000;
+    res.setTimeout(limit, () => {
       if (!res.headersSent) {
         res.status(503).json({ message: 'Request timeout' });
       }

@@ -629,6 +629,7 @@ const en = {
     teams: 'Teams',
     feedbacks: 'Feedback',
     fdeLeads: 'FDE Leads',
+    cesAi: 'CES Usage',
     logs: 'Audit Log',
     settings: 'Settings',
     published: 'Published',

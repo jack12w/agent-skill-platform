@@ -13,6 +13,7 @@ import { PaymentsModule } from './payments/payments.module';
 import { PluginsModule } from './plugins/plugins.module';
 import { AiModule } from './ai/ai.module';
 import { FdeModule } from './fde/fde.module';
+import { CesModule } from './ces/ces.module';
 import { HealthController } from './common/health.controller';
 import { AdminController } from './common/admin.controller';
 import { AdminService } from './common/admin.service';
@@ -88,6 +89,7 @@ import { PresenceMiddleware } from './common/presence.middleware';
     PluginsModule,
     AiModule,
     FdeModule,
+    CesModule,
   ],
   controllers: [HealthController, AdminController, PublicTagGroupsController, AnalyticsController, FeedbackController],
   providers: [AdminService, AdminGuard],
