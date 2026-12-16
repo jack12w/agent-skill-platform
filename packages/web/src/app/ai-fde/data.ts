@@ -43,9 +43,9 @@ export const COURSES: Course[] = [
     no: '03',
     label: '第三堂 · AI 转化',
     title: '把询盘变成订单',
-    items: ['客户背调', '意向分层', '业务 SOP', '话术库', 'PI 报价', '议价逼单', '履约流程', '售后分工'],
-    output: '分层话术库 + 报价规则',
-    live: false,
+    items: ['客户背调', 'A/B/C/D 分级', '回复策略', '四换一', 'PI 报价', '话术库', '三追两放', '交付自检'],
+    output: '背调卡 + 回复策略 + PI + 话术库',
+    live: true,
   },
   {
     no: '04',

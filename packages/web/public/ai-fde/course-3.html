@@ -1,0 +1,1139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>学员工具卡 · 第三堂 AI 转化</title>
+<style>
+:root{
+  --brand:#7C3AED; --brand-d:#6D28D9; --bg:#F5F6F8; --card:#FFFFFF;
+  --ink:#1F2937; --ink2:#4B5563; --muted:#6B7280; --line:#D8DEE7; --line2:#E5E7EB;
+  --warn:#B45309; --danger:#B91C1C; --ok:#2F7D5B; --r:16px;
+  --soft:#F5F3FF;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--ink);
+  font-family:'Microsoft YaHei','PingFang SC','Hiragino Sans GB',sans-serif;
+  font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer;border:none;background:none;font-size:14px}
+input,textarea,select{font-family:inherit;font-size:15px;color:var(--ink)}
+input::placeholder,textarea::placeholder{color:#9AA3AF;opacity:1}
+a{color:var(--brand);text-decoration:none}
+
+/* ===== 顶栏 ===== */
+.topbar{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.94);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--line2)}
+.topbar-in{max-width:1400px;margin:0 auto;padding:13px 24px;
+  display:flex;align-items:center;gap:20px}
+.brand{display:flex;align-items:baseline;gap:10px;flex:0 0 auto}
+.brand b{font-size:17px;letter-spacing:.5px}
+.brand span{font-size:12px;color:var(--muted);letter-spacing:1px}
+.prog-wrap{flex:1;display:flex;align-items:center;gap:12px;min-width:0}
+.prog-bar{flex:1;height:7px;background:#E8ECF2;border-radius:99px;overflow:hidden;min-width:60px}
+.prog-fill{height:100%;width:0;background:linear-gradient(90deg,#7C3AED,#A78BFA);
+  border-radius:99px;transition:width .35s ease}
+.prog-txt{font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.prog-txt b{color:var(--brand);font-size:15px}
+.actions{display:flex;gap:8px;flex:0 0 auto}
+.btn{padding:8px 14px;border-radius:9px;border:1px solid var(--line);
+  background:#fff;color:var(--ink2);transition:.15s;white-space:nowrap}
+.btn:hover{border-color:var(--brand);color:var(--brand)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:bold}
+.btn.primary:hover{background:var(--brand-d);border-color:var(--brand-d);color:#fff}
+.save-state{font-size:12px;color:var(--muted);white-space:nowrap;min-width:74px;text-align:right}
+
+/* ===== 布局 ===== */
+.layout{max-width:1400px;margin:0 auto;padding:26px 24px 80px;display:grid;
+  grid-template-columns:228px 1fr;gap:28px;align-items:start}
+.side{position:sticky;top:86px}
+.side-h{font-size:11px;color:var(--muted);letter-spacing:1.5px;margin:0 0 10px 12px}
+.side a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;
+  color:var(--ink2);font-size:14px;transition:.15s}
+.side a:hover{background:#fff;color:var(--brand)}
+.side a.on{background:#fff;color:var(--brand);font-weight:bold;box-shadow:0 1px 3px rgba(31,41,55,.06)}
+.side a i{width:6px;height:6px;border-radius:50%;background:var(--line);flex:0 0 auto}
+.side a.on i{background:var(--brand)}
+.side a em{margin-left:auto;font-style:normal;font-size:11px;color:var(--muted)}
+.side a.done em{color:var(--ok);font-weight:bold}
+.side-foot{margin-top:18px;padding:14px;background:#fff;border-radius:12px;
+  font-size:12px;color:var(--muted);line-height:1.7}
+
+/* ===== 卡片 ===== */
+.mod{background:var(--card);border-radius:var(--r);padding:26px 28px;margin-bottom:20px;
+  scroll-margin-top:86px;box-shadow:0 1px 2px rgba(31,41,55,.04)}
+.mod-hd{display:flex;align-items:flex-start;gap:14px;margin-bottom:6px}
+.mod-no{width:34px;height:34px;border-radius:10px;background:var(--soft);color:var(--brand);
+  font-weight:bold;font-size:14px;display:flex;align-items:center;justify-content:center;
+  flex:0 0 auto;font-variant-numeric:tabular-nums}
+.mod-t{flex:1}
+.mod-t h2{font-size:20px;letter-spacing:.3px}
+.mod-t p{font-size:13px;color:var(--muted);margin-top:2px}
+.mod-tool{display:flex;gap:6px;flex:0 0 auto}
+.mini{padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:#fff;
+  color:var(--muted);font-size:12px;transition:.15s}
+.mini:hover{border-color:var(--brand);color:var(--brand)}
+.mod-hr{height:1px;background:var(--line2);margin:16px 0 20px}
+
+/* ===== 表单 ===== */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 16px}
+.grid.two{grid-template-columns:repeat(2,1fr)}
+.grid.one{grid-template-columns:1fr}
+.f{display:flex;flex-direction:column;gap:6px;min-width:0}
+.f.wide{grid-column:1/-1}
+.f label{font-size:13px;color:var(--ink2);font-weight:bold;display:flex;gap:5px;align-items:center}
+.f label .req{color:#D9534F;font-weight:normal}
+.f input,.f textarea,.f select{width:100%;padding:9px 11px;border:1px solid var(--line);
+  border-radius:8px;background:#FCFDFE;outline:none;transition:.15s;font-size:14.5px}
+.f input:focus,.f textarea:focus,.f select:focus{border-color:var(--brand);
+  background:#fff;box-shadow:0 0 0 3px rgba(124,58,237,.12)}
+.f textarea{resize:vertical;min-height:62px;line-height:1.6}
+.f.filled input,.f.filled textarea,.f.filled select{border-color:#BBE0CB;background:#F8FDFA}
+.subh{font-size:13px;font-weight:bold;color:var(--brand);margin:22px 0 10px;letter-spacing:.5px}
+.subh:first-child{margin-top:0}
+.subh small{font-weight:normal;color:var(--muted);margin-left:8px}
+
+/* ===== 评分 / 结果面板 ===== */
+.panel{display:flex;align-items:center;gap:18px;padding:16px 20px;border-radius:14px;
+  background:#F5F3FF;border:1px solid #DDD6FE;margin-top:16px}
+.panel .grade{width:64px;height:64px;border-radius:14px;background:var(--soft);color:var(--brand);
+  display:flex;align-items:center;justify-content:center;font-size:32px;font-weight:bold;flex:0 0 auto}
+.panel .grade.gA{background:#2F7D5B;color:#fff}
+.panel .grade.gB{background:#6FBE9B;color:#0F3D2C}
+.panel .grade.gC{background:#FDE9C8;color:#92400E}
+.panel .grade.gD{background:#FDECEC;color:#B91C1C}
+.panel .gmeta{flex:1;min-width:0}
+.panel .gmeta .g1{font-size:15px;font-weight:bold;color:var(--ink)}
+.panel .gmeta .g1 span{font-variant-numeric:tabular-nums;color:var(--brand);margin-left:8px}
+.panel .gmeta .g2{font-size:13.5px;color:var(--ink2);line-height:1.55;margin-top:2px}
+.panel .gmeta .g3{font-size:12px;color:var(--muted);margin-top:2px}
+
+.dims{display:flex;flex-direction:column;gap:8px}
+.dim{display:flex;align-items:center;gap:12px;padding:9px 12px;border:1px solid var(--line);
+  border-radius:10px;background:#FCFDFE}
+.dim .dn{flex:1;min-width:0}
+.dim .dn b{font-size:14px;color:var(--ink);display:block}
+.dim .dn span{font-size:12px;color:var(--muted)}
+.dim select{width:130px;flex:0 0 auto;padding:7px 9px;border:1px solid var(--line);
+  border-radius:8px;background:#fff;font-size:13.5px;outline:none}
+.dim select:focus{border-color:var(--brand)}
+
+/* ===== 勾选 / chips ===== */
+.chks{display:flex;flex-wrap:wrap;gap:8px}
+.chk{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid var(--line);
+  border-radius:99px;background:#fff;font-size:13.5px;color:var(--ink2);cursor:pointer;user-select:none;transition:.15s}
+.chk input{accent-color:var(--brand);width:14px;height:14px}
+.chk.on{border-color:#BBE0CB;background:#F8FDFA;color:var(--ok);font-weight:bold}
+.chk.on input{accent-color:var(--ok)}
+.chk.danger.on{border-color:#F3C4C0;background:#FDF4F3;color:#B91C1C}
+.hintline{font-size:13px;color:var(--muted);margin-top:10px}
+.hintline b{color:var(--brand)}
+.hintline.warn b{color:var(--warn)}
+
+/* ===== 预览 ===== */
+.pv{margin-top:16px;border:1px solid var(--line);border-radius:14px;background:#FCFDFE;overflow:hidden}
+.pv-hd{display:flex;align-items:center;justify-content:space-between;padding:9px 14px;
+  background:#F3F5F8;border-bottom:1px solid var(--line2);font-size:12px;color:var(--muted)}
+.pv-hd .mini{padding:4px 9px;background:#fff}
+.pv-body{padding:16px 18px;font-size:14px;color:#374151;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+
+.paper{padding:20px 22px;font-size:13px;color:#1F2937;line-height:1.55;background:#fff}
+.paper .ph{display:flex;justify-content:space-between;align-items:flex-end;
+  border-bottom:2px solid #1F2937;padding-bottom:8px;margin-bottom:10px}
+.paper .ph b{font-size:18px;letter-spacing:1px}
+.paper .ph span{font-size:12px;color:var(--muted)}
+.paper .prow{display:flex;gap:18px;flex-wrap:wrap;margin-bottom:8px}
+.paper .prow div{min-width:200px}
+.paper .plab{font-size:11px;color:var(--muted);letter-spacing:.5px}
+.paper table{width:100%;border-collapse:collapse;margin:8px 0}
+.paper th{background:#F3F5F8;padding:6px 8px;text-align:left;font-size:11px;color:var(--muted);border-bottom:1px solid var(--line2);letter-spacing:.5px}
+.paper td{padding:7px 8px;border-bottom:1px solid var(--line2);vertical-align:top}
+.paper .tot{display:flex;justify-content:flex-end;gap:18px;font-size:15px;font-weight:bold;color:var(--brand);margin:4px 0 10px}
+.paper .p2{display:flex;gap:24px;flex-wrap:wrap;font-size:12.5px;color:var(--ink2)}
+.paper .p2 b{color:var(--ink)}
+
+/* ===== 话术卡 ===== */
+.sc{border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:14px;background:#FCFDFE}
+.sc-hd{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.sc-hd .code{background:var(--brand);color:#fff;font-weight:bold;font-size:13px;padding:3px 10px;border-radius:6px}
+.sc-hd .fn{font-size:12px;color:var(--muted)}
+.sc-hd .del{margin-left:auto;color:var(--muted);font-size:12px;padding:4px 8px;border-radius:6px}
+.sc-hd .del:hover{background:#FDECEA;color:var(--danger)}
+.add{width:100%;padding:12px;border:1.5px dashed var(--line);border-radius:12px;
+  color:var(--muted);font-size:14px;background:#fff;transition:.15s}
+.add:hover{border-color:var(--brand);color:var(--brand);background:#FAF8FF}
+
+/* ===== 底部提示 ===== */
+.tip{background:#1F2937;color:#C9D2DE;border-radius:var(--r);padding:20px 24px;
+  font-size:13.5px;line-height:1.8}
+.tip b{color:#A78BFA}
+.tip code{background:#374151;padding:1px 6px;border-radius:4px;font-size:12.5px;color:#E5E7EB}
+
+/* ===== 响应式 ===== */
+@media(max-width:1080px){
+  .grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:900px){
+  .topbar-in{flex-wrap:wrap;padding:10px 16px;gap:10px}
+  .prog-wrap{order:3;width:100%;flex-basis:100%}
+  .actions{margin-left:auto}
+}
+@media(max-width:700px){
+  .layout{grid-template-columns:1fr;padding:18px 14px 60px}
+  .side{position:static;order:-1}
+  .side a{display:inline-flex;margin:0 6px 6px 0;padding:6px 10px;font-size:12.5px}
+  .side a em{display:none}
+  .side-h,.side-foot{display:none}
+  .grid,.grid.two{grid-template-columns:1fr}
+  .mod{padding:20px 18px}
+  .panel{flex-direction:column;align-items:flex-start}
+  .dim{flex-wrap:wrap}
+  .dim select{width:100%}
+  .actions{width:100%;justify-content:flex-start;flex:0 1 auto;flex-wrap:wrap;min-width:0}
+  .actions .btn{padding:7px 10px;font-size:12.5px}
+  .save-state{min-width:0;text-align:left}
+}
+@media(max-width:420px){
+  .actions{gap:6px}
+  .actions .btn{padding:6px 9px;font-size:12px}
+}
+
+/* ===== 站内推广条（直接访问时出现；被 /ai-fde/course/3 的 iframe 嵌入时隐藏）===== */
+.sdp-bar{display:flex;align-items:center;gap:10px;height:34px;padding:0 16px;
+  background:linear-gradient(90deg,var(--brand-d),var(--brand));color:#fff;
+  font-size:12.5px;line-height:1;white-space:nowrap;overflow:hidden}
+.sdp-bar a{color:#fff}
+.sdp-bar .sdp-back{flex:0 0 auto;font-weight:700;letter-spacing:.3px;opacity:.9}
+.sdp-bar .sdp-back:hover{opacity:1;text-decoration:underline}
+.sdp-bar .sdp-split{flex:0 0 auto;width:1px;height:14px;background:rgba(255,255,255,.35)}
+.sdp-bar .sdp-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:rgba(255,255,255,.86)}
+.sdp-bar .sdp-cta{flex:0 0 auto;font-weight:700;font-size:12px;padding:5px 11px;
+  border-radius:99px;background:#fff;color:var(--brand-d)}
+.sdp-bar .sdp-cta:hover{background:#F5F3FF}
+html.sdp-embedded .sdp-bar{display:none}
+@media(max-width:640px){
+  .sdp-bar{height:32px;padding:0 10px;gap:8px;font-size:11.5px}
+  .sdp-bar .sdp-txt{display:none}
+}
+
+/* ===== 打印 ===== */
+@media print{
+  @page{size:A4;margin:14mm}
+  body{background:#fff;font-size:11pt}
+  .sdp-bar,.topbar,.side,.mod-tool,.add,.sc-hd .del,.tip,.pv-hd .mini{display:none!important}
+  .layout{display:block;padding:0;max-width:none}
+  .mod{box-shadow:none;border:1px solid #ccc;page-break-inside:avoid;margin-bottom:10mm;padding:14px}
+  .f input,.f textarea,.f select{background:#fff!important;border:none!important;
+    border-bottom:1px solid #ddd!important;border-radius:0!important;box-shadow:none!important;
+    padding:2px 0!important}
+  .grid{grid-template-columns:repeat(3,1fr)}
+}
+</style>
+<!-- 被 /ai-fde/course/3 用 iframe 嵌入时隐藏推广条，避免与站内统一导航重复 -->
+<script>if(window.self!==window.top)document.documentElement.classList.add('sdp-embedded');</script>
+</head>
+<body>
+
+<div class="sdp-bar" role="region" aria-label="SkillDepot 导航">
+  <a class="sdp-back" href="/ai-fde">← SkillDepot</a>
+  <span class="sdp-split" aria-hidden="true"></span>
+  <span class="sdp-txt">这张卡能自己填完最好；真填不动，工程师进场替你搭。</span>
+  <a class="sdp-cta" href="/ai-fde#fde-contact">看 FDE 服务 →</a>
+</div>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <b>学员工具卡</b><span>第三堂 · AI 转化</span>
+    </div>
+    <div class="prog-wrap">
+      <div class="prog-bar"><div class="prog-fill" id="pf"></div></div>
+      <div class="prog-txt"><b id="pct">0%</b> · 已完成 <span id="doneCnt">0</span>/5 项</div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="btnMd">导出作业 .md</button>
+      <button class="btn" id="btnJson">备份 .json</button>
+      <button class="btn" id="btnPrint">打印 / PDF</button>
+      <button class="btn" id="btnClear">清空</button>
+      <span class="save-state" id="saveState">未保存</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="side" id="side"></nav>
+  <main id="main"></main>
+</div>
+
+<script>
+/* ================= 数据定义 ================= */
+const KEY = 'xhj_lesson3_tool_v1';
+
+const DIMS = [
+  ['实体可查','官网 / 领英 / 注册号对得上，非免费邮箱',2],
+  ['需求具体','规格、数量、交期至少写清两项',2],
+  ['对口','品类与价格带在我们的定位内',2],
+  ['有采购记录','平台历史采购 / 同行在用 / 有门店',2],
+  ['决策人可触达','能对上采购或老板本人，不是 info@',2]
+];
+
+const GRADE_RULE = {
+  A:{min:8, text:'24 小时内单独回：四段 + 两方案 + 一个动作；48 小时内出 PI。'},
+  B:{min:6, text:'首轮标准四段回复，问清一项关键条件；3 天后带新信息跟进。'},
+  C:{min:3, text:'只发标准模板 + 目录；不单独报价，不花时间背调。'},
+  D:{min:0, text:'不回或季度群发；进模板池，不单独跟进。'}
+};
+
+const SCENES = [
+  ['first','K-01','首回询盘','第一次回，定对话节奏'],
+  ['price','K-02','压价 / 比价','说贵，或报了竞品价'],
+  ['small','K-03','压小单','100 pcs 试单，低于 MOQ'],
+  ['rush','K-04','砍交期','问 15 天能不能做'],
+  ['pay','K-05','拖付款','要账期，或改付款方式'],
+  ['chase','K-06','沉默催单','已读未回、报完价没动静'],
+  ['wake','K-07','沉睡唤醒','三个月没下单的老客']
+];
+
+const TRADE = [
+  ['qty','数量提高'],
+  ['pay','付款条件更优'],
+  ['lead','交期放宽'],
+  ['config','配置 / 包装简化']
+];
+
+const CHECK_LIST = [
+  '随手拿一张背调卡，能说出「为什么是 B 不是 A」',
+  '一封回复里，结尾有一个只须回一个词的动作',
+  'PI 三个数字核对无误：金额 / 交期 / 有效期',
+  '话术的触发词写的是客户原话，念出来 AI 能调到'
+];
+
+function blank(){
+  return {
+    lead:{name:'', source:'', dims:[0,0,0,0,0], evidence:'', risk:'', action:'', review:''},
+    reply:{
+      to:'', note:'', judge:'',
+      aName:'', aPrice:'', aMoq:'', aLead:'',
+      bName:'', bPrice:'', bMoq:'', bLead:'',
+      action:'', sign:'',
+      trade:{qty:false,pay:false,lead:false,config:false}
+    },
+    pi:{
+      no:'', date:'', seller:'', buyer:'', goods:'', qty:'', unit:'',
+      terms:'', pay:'', leadDays:'', leadStart:'', warranty:'', validDays:''
+    },
+    scripts:[ newScript() ],
+    check:[false,false,false,false]
+  };
+}
+function newScript(){
+  return {scene:'price', levels:'', trig:'', body:'', boundary:'', used:'', replied:'', won:''};
+}
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(!raw) return blank();
+    const s = JSON.parse(raw), b = blank();
+    Object.keys(b).forEach(k=>{
+      if(k==='scripts'){
+        s.scripts = (Array.isArray(s.scripts)&&s.scripts.length)? s.scripts.map(x=>Object.assign(newScript(),x)) : b.scripts;
+      } else if(k==='check'){
+        s.check = (Array.isArray(s.check)&&s.check.length===4)? s.check : b.check;
+      } else if(k==='lead'){
+        s.lead = Object.assign(b.lead, s.lead||{});
+        s.lead.dims = (Array.isArray(s.lead.dims)&&s.lead.dims.length===5)? s.lead.dims : [0,0,0,0,0];
+      } else if(k==='reply'){
+        const t = (s.reply&&s.reply.trade)||{};
+        s.reply = Object.assign(b.reply, s.reply||{});
+        s.reply.trade = Object.assign({qty:false,pay:false,lead:false,config:false}, t);
+      } else {
+        s[k] = Object.assign(b[k], s[k]||{});
+      }
+    });
+    return s;
+  }catch(e){ return blank(); }
+}
+
+let state = load();
+let saveTimer=null, dirty=false;
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(()=>{
+    try{
+      localStorage.setItem(KEY, JSON.stringify(state));
+      const d = new Date();
+      document.getElementById('saveState').textContent =
+        '已保存 ' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+      dirty = false;
+    }catch(e){ document.getElementById('saveState').textContent = '保存失败'; }
+  }, 500);
+}
+window.addEventListener('beforeunload', e=>{
+  if(dirty){ e.preventDefault(); e.returnValue=''; }
+});
+
+/* ================= 计算逻辑 ================= */
+function gradeInfo(){
+  const d = state.lead.dims || [0,0,0,0,0];
+  const total = d.reduce((a,b)=>a+b,0);
+  let g = 'D';
+  if(total>=GRADE_RULE.A.min) g='A';
+  else if(total>=GRADE_RULE.B.min) g='B';
+  else if(total>=GRADE_RULE.C.min) g='C';
+  let capped = false;
+  if(d[0]===0 && g!=='C' && g!=='D'){ g='C'; capped=true; }
+  return {total, grade:g, action:GRADE_RULE[g].text, capped, dims:d};
+}
+
+function addDays(dstr, days){
+  if(!dstr) return '';
+  const d = new Date(dstr + 'T00:00:00');
+  if(isNaN(d.getTime())) return '';
+  d.setDate(d.getDate() + (Number(days)||0));
+  const m = String(d.getMonth()+1).padStart(2,'0');
+  const dd = String(d.getDate()).padStart(2,'0');
+  return d.getFullYear()+'-'+m+'-'+dd;
+}
+function money(n){
+  const v = Number(n);
+  if(!isFinite(v)) return '';
+  return 'USD ' + v.toLocaleString('en-US',{minimumFractionDigits:2, maximumFractionDigits:2});
+}
+function piAmount(){
+  const q=Number(state.pi.qty), u=Number(state.pi.unit);
+  if(!(q>0) || !isFinite(u) || !state.pi.unit) return '';
+  return money(q*u);
+}
+function piValid(){ return addDays(state.pi.date, state.pi.validDays); }
+function piLeadEnd(){ return addDays(state.pi.leadStart, state.pi.leadDays); }
+
+function sceneOf(key){ return SCENES.find(s=>s[0]===key) || SCENES[1]; }
+
+function replyText(){
+  const r = state.reply;
+  const L = [];
+  L.push('Hi ' + (r.to.trim() || '{{name}}') + ',');
+  L.push('');
+  L.push('Noted: ' + (r.note.trim() || '{{复述客户的条件：数量 / 规格 / 目的地}}') + '.');
+  L.push('');
+  L.push(r.judge.trim() || '{{判断：能做 / 需要什么条件}}');
+  L.push('');
+  L.push('A · ' + (r.aName.trim() || '{{方案 A 名称}}') + ' — ' + (r.aPrice.trim() || '{{$…}}')
+       + ' · MOQ ' + (r.aMoq.trim() || '{{…}}') + ' pcs · ' + (r.aLead.trim() || '{{…}}') + ' days');
+  L.push('B · ' + (r.bName.trim() || '{{方案 B 名称}}') + ' — ' + (r.bPrice.trim() || '{{$…}}')
+       + ' · MOQ ' + (r.bMoq.trim() || '{{…}}') + ' pcs · ' + (r.bLead.trim() || '{{…}}') + ' days');
+  L.push('');
+  L.push(r.action.trim() || '{{一个只须回一个词的动作，例：Reply A or B and I will send the PI today.}}');
+  L.push('');
+  L.push('Best regards,');
+  L.push(r.sign.trim() || '{{你的名字 | 职位}}');
+  return L.join('\n');
+}
+
+const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const escA = s => esc(s).replace(/"/g,'&quot;');
+
+/* ================= 渲染 ================= */
+const main = document.getElementById('main');
+
+function inp(mod,k,label,ph,req,extra){
+  const v = (extra&&extra.val!=null)?extra.val:(state[mod][k]||'');
+  const cls = 'f' + (String(v).trim()?' filled':'');
+  const attr = (extra&&extra.attr)?extra.attr:'';
+  return `<div class="${cls}"><label>${esc(label)}${req?'<span class="req">*</span>':''}</label>
+    <input data-mod="${mod}" data-k="${esc(k)}" ${attr} type="${(extra&&extra.type)||'text'}"
+      placeholder="${escA(ph)}" value="${escA(v)}"></div>`;
+}
+function ta(mod,k,label,ph,req,extra){
+  const v = (extra&&extra.val!=null)?extra.val:(state[mod][k]||'');
+  const cls = 'f' + (String(v).trim()?' filled':'');
+  const attr = (extra&&extra.attr)?extra.attr:'';
+  return `<div class="${cls}"><label>${esc(label)}${req?'<span class="req">*</span>':''}</label>
+    <textarea data-mod="${mod}" data-k="${esc(k)}" ${attr} rows="${(extra&&extra.rows)||2}"
+      placeholder="${escA(ph)}">${esc(v)}</textarea></div>`;
+}
+
+function leadHtml(){
+  const d = state.lead.dims || [0,0,0,0,0];
+  const dimRows = DIMS.map((dim,i)=>`
+    <div class="dim">
+      <div class="dn"><b>${esc(dim[0])}</b><span>${esc(dim[1])}</span></div>
+      <select data-mod="lead" data-k="dim" data-idx="${i}">
+        <option value="0"${d[i]===0?' selected':''}>0 · 未确认</option>
+        <option value="1"${d[i]===1?' selected':''}>1 · 部分</option>
+        <option value="2"${d[i]===2?' selected':''}>2 · 明确</option>
+      </select>
+    </div>`).join('');
+  return `<section class="mod" id="m-lead">
+    <div class="mod-hd">
+      <div class="mod-no">01</div>
+      <div class="mod-t"><h2>背调结论卡</h2>
+        <p>六字段：客户标识 / 级别（自动算）/ 依据 / 风险 / 动作 / 复核时间</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="lead">复制本模块 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+    <div class="grid two">
+      ${inp('lead','name','客户标识','Van Dijk Sport B.V. · 荷兰 · 联系人 Jan',1)}
+      ${inp('lead','source','信息来源 / 链接','官网 / 领英 / RFQ 记录 / 平台档案',0)}
+    </div>
+    <div class="subh">五问打分 <small>每项 0–2 分，自动出级别；实体查不到（0 分）最高只到 C 级</small></div>
+    <div class="dims">${dimRows}</div>
+    <div class="panel">
+      <div class="grade" id="leadGrade">D</div>
+      <div class="gmeta">
+        <div class="g1">级别　<span id="leadTotal">0 / 10</span></div>
+        <div class="g2" id="leadAction"></div>
+        <div class="g3" id="leadCap"></div>
+      </div>
+    </div>
+    <div class="subh">结论卡其余字段</div>
+    <div class="grid two">
+      ${ta('lead','evidence','依据（能拿出的带来源事实）','例：官网有 12 家门店；领英有采购经理；平台近 90 天发过 3 条 RFQ',1,{rows:3})}
+      ${ta('lead','risk','风险 / 红旗','例：免费邮箱、只问最低价、要 60 天账期、查无注册号',0,{rows:3})}
+      ${inp('lead','action','下一步动作','例：24h 内四段回复 + 两方案 + 一个动作',1)}
+      ${inp('lead','review','复核时间','例：12-18 18:00 前，未回换电话 / 领英',1)}
+    </div>
+  </section>`;
+}
+
+function replyHtml(){
+  const r = state.reply, t = r.trade || {};
+  const chks = TRADE.map(x=>`<label class="chk${t[x[0]]?' on':''}">
+      <input type="checkbox" data-mod="reply" data-k="trade" data-val="${x[0]}"${t[x[0]]?' checked':''}>${esc(x[1])}
+    </label>`).join('');
+  return `<section class="mod" id="m-reply">
+    <div class="mod-hd">
+      <div class="mod-no">02</div>
+      <div class="mod-t"><h2>回复策略：四段构建器</h2>
+        <p>复述 → 判断 → 两方案 → 一个动作；写完直接得到一封英文回复草稿</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="reply">复制本模块 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+    <div class="grid two">
+      ${inp('reply','to','收件人名字','Jan',1)}
+      ${inp('reply','sign','你的署名','Amy | Sales Manager',0)}
+      ${ta('reply','note','① 复述客户条件（英文，一句话）','3,000 pcs high-waist leggings, 240gsm, to Rotterdam',1,{rows:2})}
+      ${ta('reply','judge','② 判断（能做 / 需要什么条件）','That volume fits our standard line — 25 days from confirmation.',1,{rows:2})}
+      ${inp('reply','aName','方案 A 名称','stock colours',1)}
+      ${inp('reply','aPrice','方案 A 价格','$6.80',1)}
+      ${inp('reply','aMoq','方案 A MOQ','300',0)}
+      ${inp('reply','aLead','方案 A 交期（天）','25',0)}
+      ${inp('reply','bName','方案 B 名称','custom Pantone',1)}
+      ${inp('reply','bPrice','方案 B 价格','$7.45',1)}
+      ${inp('reply','bMoq','方案 B MOQ','500',0)}
+      ${inp('reply','bLead','方案 B 交期（天）','32',0)}
+      ${inp('reply','action','③ 收尾：一个只须回一个词的动作','Reply A or B and I will send the PI today.',1)}
+    </div>
+    <div class="subh">让利前先勾「换回了什么」 <small>一次只让一项；没勾就别让</small></div>
+    <div class="chks" id="tradeChks">${chks}</div>
+    <div class="hintline" id="tradeState"></div>
+    <div class="pv">
+      <div class="pv-hd"><span>英文回复草稿（随填随生成，可直接复制）</span><button class="mini" id="copyReply">复制草稿</button></div>
+      <div class="pv-body" id="replyPreview"></div>
+    </div>
+  </section>`;
+}
+
+function piHtml(){
+  const p = state.pi;
+  return `<section class="mod" id="m-pi">
+    <div class="mod-hd">
+      <div class="mod-no">03</div>
+      <div class="mod-t"><h2>PI 十二字段生成器</h2>
+        <p>金额 / 有效期 / 交期截止自动算；十二个字段齐全才能发</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="pi">复制本模块 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+    <div class="grid two">
+      ${inp('pi','no','01 PI 编号','PI-2026-1218',1)}
+      <div class="f${state.pi.date?' filled':''}"><label>02 签发日期<span class="req">*</span></label>
+        <input data-mod="pi" data-k="date" type="date" value="${escA(state.pi.date)}"></div>
+      ${inp('pi','seller','03 卖方主体','宁波星火运动服饰有限公司 · 宁波市…',1)}
+      ${inp('pi','buyer','04 买方主体','Van Dijk Sport B.V. · Rotterdam, NL · Attn: Jan',1)}
+      ${inp('pi','goods','05 货品与规格','YG-P01-BLK-M 高腰裸感瑜伽裤 · 240gsm 尼龙/氨纶 78/22',1,{extra:''})}
+      <div class="f"><label>06 数量 × 单价<span class="req">*</span></label>
+        <div style="display:flex;gap:8px">
+          <input data-mod="pi" data-k="qty" type="number" min="0" placeholder="3000" value="${escA(state.pi.qty)}" style="flex:1">
+          <input data-mod="pi" data-k="unit" type="number" min="0" step="0.01" placeholder="6.80" value="${escA(state.pi.unit)}" style="flex:1">
+        </div>
+        <div class="hintline" style="margin-top:2px">左：数量 pcs　右：单价 USD / pc</div>
+      </div>
+      ${inp('pi','terms','07 贸易术语','FOB Ningbo（含标准 PE 袋）',1)}
+      ${inp('pi','pay','08 付款节点','30% 定金 + 70% 见提单副本',1)}
+      <div class="f"><label>09 交期与起算点<span class="req">*</span></label>
+        <div style="display:flex;gap:8px">
+          <input data-mod="pi" data-k="leadDays" type="number" min="0" placeholder="25" value="${escA(state.pi.leadDays)}" style="width:92px;flex:0 0 auto">
+          <input data-mod="pi" data-k="leadStart" type="date" value="${escA(state.pi.leadStart)}" style="flex:1">
+        </div>
+        <div class="hintline" style="margin-top:2px">左：天数　右：起算日（回签 / 收定金 / lab dip 确认）</div>
+      </div>
+      ${inp('pi','warranty','10 质保与责任上限','交付后 90 天；按瑕疵件数折价，上限订单额 30%（验收 7 日内书面提出）',1)}
+      <div class="f"><label>11 有效期（天）<span class="req">*</span></label>
+        <input data-mod="pi" data-k="validDays" type="number" min="0" placeholder="15" value="${escA(state.pi.validDays)}">
+        <div class="hintline" style="margin-top:2px">到期日：<b id="piValidTxt" style="color:#7C3AED"></b></div>
+      </div>
+      <div class="f wide"><label>12 回签栏</label>
+        <div class="hintline" style="margin:0">客户签字 / 盖章：____________________　日期：____________　（回签或定金到账即生效）</div>
+      </div>
+    </div>
+    <div class="hintline" id="piCalcLine"></div>
+    <div class="pv">
+      <div class="pv-hd"><span>PI 预览（可直接打印或复制）</span><button class="mini" id="copyPi">复制 PI 文本</button></div>
+      <div class="paper" id="piPaper"></div>
+    </div>
+  </section>`;
+}
+
+function scriptCard(s,i){
+  const sc = sceneOf(s.scene);
+  const lv = String(s.levels||'');
+  const chips = ['A','B','C','D'].map(l=>`<label class="chk${lv.includes(l)?' on':''}">
+      <input type="checkbox" data-mod="script" data-k="levels" data-val="${l}" data-idx="${i}"${lv.includes(l)?' checked':''}>${l} 级
+    </label>`).join('');
+  const opts = SCENES.map(x=>`<option value="${x[0]}"${s.scene===x[0]?' selected':''}>${x[1]} ${esc(x[2])}</option>`).join('');
+  return `<div class="sc">
+    <div class="sc-hd">
+      <span class="code" id="scCode${i}">${sc[1]}</span>
+      <span class="fn" id="scFn${i}"></span>
+      ${state.scripts.length>1?`<button class="del" data-delsc="${i}">删除</button>`:''}
+    </div>
+    <div class="grid two">
+      <div class="f"><label>场景（一条只挂一个）<span class="req">*</span></label>
+        <select data-mod="script" data-k="scene" data-idx="${i}">${opts}</select></div>
+      <div class="f"><label>适用等级</label><div class="chks">${chips}</div></div>
+      ${ta('script','trig','触发词（抄客户英文原话，3 个说法起）','too expensive / your price is higher / cheaper supplier',1,{val:s.trig,attr:`data-idx="${i}"`,rows:2})}
+      ${ta('script','body','正文（带变量，不留死数字）','"Noted — comparing with {{competitor_price}} on {{same_spec}}." …',1,{val:s.body,attr:`data-idx="${i}"`,rows:3})}
+      ${inp('script','boundary','边界（不许 AI 越过的那一句）','不改单价 · 让利只换条款 · 超 5% 转主管',1,{val:s.boundary,attr:`data-idx="${i}"`})}
+      <div class="f"><label>结果记录（用一次记一次）</label>
+        <div style="display:flex;gap:8px">
+          <input data-mod="script" data-k="used" type="number" min="0" placeholder="用 12 次" value="${escA(s.used)}" style="flex:1">
+          <input data-mod="script" data-k="replied" type="number" min="0" placeholder="回 7 封" value="${escA(s.replied)}" style="flex:1">
+          <input data-mod="script" data-k="won" type="number" min="0" placeholder="成单 1" value="${escA(s.won)}" style="flex:1">
+        </div>
+        <div class="hintline" style="margin-top:2px">件数 / 回复数 / 成单数；三个月零回复就删或改</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+function scriptsHtml(){
+  return `<section class="mod" id="m-scripts">
+    <div class="mod-hd">
+      <div class="mod-no">04</div>
+      <div class="mod-t"><h2>话术库（首条开始）</h2>
+        <p>一条话术六字段：场景 / 触发词 / 正文变量 / 边界 / 适用等级 / 结果记录</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="scripts">复制本模块 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+    ${state.scripts.map(scriptCard).join('')}
+    <button class="add" id="addSc">＋ 新增一条话术</button>
+  </section>`;
+}
+
+function checkHtml(){
+  const rows = CHECK_LIST.map((t,i)=>`<label class="chk${state.check[i]?' on':''}" style="display:flex;border-radius:12px;padding:11px 14px;width:100%">
+      <input type="checkbox" data-mod="check" data-idx="${i}"${state.check[i]?' checked':''}>
+      <span style="font-weight:normal;color:${state.check[i]?'#2F7D5B':'#1F2937'}">${esc(t)}</span>
+    </label>`).join('');
+  return `<section class="mod" id="m-check">
+    <div class="mod-hd">
+      <div class="mod-no">05</div>
+      <div class="mod-t"><h2>交付自检：四项过一遍</h2>
+        <p>四项全勾，今天的产出才算能带走；缺哪项回去改哪项</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="check">复制自检 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+    <div style="display:flex;flex-direction:column;gap:8px">${rows}</div>
+  </section>`;
+}
+
+function tipHtml(){
+  return `<div class="tip">
+    <b>填完怎么用：</b>点右上「导出作业 .md」，得到一份可直接交作业、也可按结构放进知识库的文档。
+    背调卡决定你回不回，回复决定对话往不往前走，PI 决定条件有没有锁住，话术库决定下一次是不是从零开始。<br>
+    <b>数据只存在你本机浏览器</b>（localStorage），不上传任何服务器；换电脑请先「备份 .json」。<br>
+    <code>缺的字段写「待补」/「TBC」，别猜</code>——猜出来的数字和条款，AI 会原样发给客户。
+  </div>`;
+}
+
+function render(){
+  let html = '';
+  html += leadHtml();
+  html += replyHtml();
+  html += piHtml();
+  html += scriptsHtml();
+  html += checkHtml();
+  html += tipHtml();
+  main.innerHTML = html;
+  renderNav();
+  refresh();
+  bindNav();
+}
+
+function renderNav(){
+  const side = document.getElementById('side');
+  side.innerHTML = '';
+  const h = document.createElement('p');
+  h.className='side-h'; h.textContent='四样产出 + 自检'; side.appendChild(h);
+  [['lead','背调结论卡'],['reply','回复策略'],['pi','PI 十二字段'],['scripts','话术库'],['check','交付自检']].forEach(([id,name],i)=>{
+    const a = document.createElement('a');
+    a.href = '#m-'+id; a.dataset.id = id;
+    a.innerHTML = `<i></i>${esc(name)}<em>${String(i+1).padStart(2,'0')}</em>`;
+    side.appendChild(a);
+  });
+  const foot = document.createElement('div');
+  foot.className='side-foot';
+  foot.innerHTML = '「*」为必填。填不完就写「待补」/「TBC」，<br>空着比写错更危险。';
+  side.appendChild(foot);
+}
+
+let navBound = false;
+function bindNav(){
+  if(!navBound){
+    window.addEventListener('scroll', highlightNav, {passive:true});
+    window.addEventListener('resize', highlightNav);
+    navBound = true;
+  }
+  highlightNav();
+}
+function highlightNav(){
+  const links = [...document.querySelectorAll('.side a')];
+  const mods = [...document.querySelectorAll('.mod')];
+  if(!links.length || !mods.length) return;
+  let cur = mods[0];
+  for(const m of mods){ if(m.getBoundingClientRect().top <= 140) cur = m; }
+  const id = cur.id.replace('m-','');
+  links.forEach(l=>l.classList.toggle('on', l.dataset.id===id));
+}
+
+/* ================= 动态刷新 ================= */
+function refresh(){
+  // 背调级别
+  const gi = gradeInfo();
+  const gEl = document.getElementById('leadGrade');
+  if(gEl){
+    gEl.textContent = gi.grade;
+    gEl.className = 'grade g'+gi.grade;
+    document.getElementById('leadTotal').textContent = gi.total + ' / 10';
+    document.getElementById('leadAction').textContent = gi.action;
+    document.getElementById('leadCap').textContent = gi.capped
+      ? '实体查不到（0 分），最高只到 C 级 —— 先把实体核实了再谈报价。'
+      : '依据：' + (state.lead.evidence.trim() || '待补') + ' ｜ 复核：' + (state.lead.review.trim() || '待补');
+  }
+  // 回复草稿
+  const rp = document.getElementById('replyPreview');
+  if(rp) rp.textContent = replyText();
+  // 让利勾选
+  const ts = document.getElementById('tradeState');
+  if(ts){
+    const on = TRADE.filter(x=>state.reply.trade[x[0]]).map(x=>x[1]);
+    if(on.length){
+      ts.className = 'hintline';
+      ts.innerHTML = '已换回：<b>' + esc(on.join(' / ')) + '</b>　—— 写进回复条件里，别只降单价。';
+    } else {
+      ts.className = 'hintline warn';
+      ts.innerHTML = '还没勾换回的条款：<b>直接降价 = 告诉客户报价是虚的</b>。先在上面勾一项。';
+    }
+  }
+  // PI 计算
+  const amt = piAmount(), valid = piValid(), leadEnd = piLeadEnd();
+  const vt = document.getElementById('piValidTxt'); if(vt) vt.textContent = valid || '填签发日与有效天数后自动算';
+  const cl = document.getElementById('piCalcLine');
+  if(cl){
+    const bits = [];
+    bits.push('金额合计：' + (amt ? '<b>' + esc(amt) + '</b>' : '<b>待算</b>'));
+    bits.push('有效期至：' + (valid ? '<b>' + esc(valid) + '</b>' : '<b>待算</b>'));
+    bits.push('交期：' + (leadEnd ? '<b>自起算日 ' + esc(leadEnd) + ' 完成</b>' : '<b>待算</b>'));
+    cl.innerHTML = bits.join('　｜　');
+  }
+  const pp = document.getElementById('piPaper');
+  if(pp) pp.innerHTML = piPaperHtml(amt, valid, leadEnd);
+  // 话术卡编号 / 文件名
+  state.scripts.forEach((s,i)=>{
+    const sc = sceneOf(s.scene);
+    const c = document.getElementById('scCode'+i);
+    if(c) c.textContent = sc[1];
+    const f = document.getElementById('scFn'+i);
+    if(f) f.textContent = sc[2] + ' · ' + (String(s.levels||'').split('').join('/') || '等级待定') + ' 级 · 文件名 ' + sc[1] + '_' + sc[2].replace(/[ /]/g,'') + '_' + (String(s.levels||'') || 'AB') + '级.md';
+  });
+  updateProgress();
+}
+
+function piPaperHtml(amt, valid, leadEnd){
+  const p = state.pi;
+  const g = k => p[k].trim() || '待补';
+  return `
+    <div class="ph"><b>PROFORMA INVOICE</b><span>PI No. <b style="color:#1F2937;font-size:13px">${esc(g('no'))}</b>　Date ${esc(p.date||'待补')}</span></div>
+    <div class="prow">
+      <div style="flex:1"><div class="plab">SELLER</div><div>${esc(g('seller'))}</div></div>
+      <div style="flex:1"><div class="plab">BUYER</div><div>${esc(g('buyer'))}</div></div>
+    </div>
+    <table>
+      <tr><th style="width:52%">DESCRIPTION</th><th style="width:14%">QTY</th><th style="width:16%">UNIT</th><th style="width:18%">AMOUNT</th></tr>
+      <tr>
+        <td>${esc(g('goods'))}</td>
+        <td>${esc(p.qty||'待补')} pcs</td>
+        <td>${p.unit ? 'USD '+esc(p.unit) : '待补'}</td>
+        <td>${esc(amt || '待补')}</td>
+      </tr>
+    </table>
+    <div class="tot"><span>TOTAL</span><span>${esc(amt || '待补')}</span></div>
+    <div class="p2">
+      <div><b>Trade term</b>　${esc(g('terms'))}</div>
+      <div><b>Payment</b>　${esc(g('pay'))}</div>
+      <div><b>Lead time</b>　${esc(p.leadDays||'待补')} days from ${esc(p.leadStart||'待补')}${leadEnd?' → '+esc(leadEnd):''}</div>
+      <div><b>Valid until</b>　${esc(valid||'待补')}（${esc(p.validDays||'—')} 天）</div>
+      <div><b>Warranty</b>　${esc(g('warranty'))}</div>
+    </div>
+    <div style="border-top:1px dashed #D8DEE7;margin-top:12px;padding-top:10px;display:flex;justify-content:space-between;gap:20px">
+      <div><div class="plab">ACCEPTED BY BUYER</div>________________　　日期 __________</div>
+      <div><div class="plab">FOR SELLER</div>签署：________________</div>
+    </div>`;
+}
+
+/* ================= 进度 ================= */
+function modProgress(id){
+  if(id==='lead'){
+    const m = state.lead;
+    const req = [m.name, m.evidence, m.action, m.review].filter(v=>(v||'').trim()).length;
+    const dims = (m.dims||[]).filter(v=>v>0).length;
+    return Math.min(1, (req/4)*0.6 + (dims/5)*0.4);
+  }
+  if(id==='reply'){
+    const r = state.reply;
+    const need = [r.to,r.note,r.judge,r.aName,r.aPrice,r.bName,r.bPrice,r.action].filter(v=>(v||'').trim()).length;
+    return Math.min(1, need/8);
+  }
+  if(id==='pi'){
+    const p = state.pi;
+    const need = ['no','date','seller','buyer','goods','qty','unit','terms','pay','leadDays','leadStart','warranty','validDays'].filter(k=>String(p[k]||'').trim()).length;
+    return Math.min(1, need/13);
+  }
+  if(id==='scripts'){
+    let filled=0, total=0;
+    state.scripts.forEach(s=>{
+      [s.trig,s.body,s.boundary].forEach(v=>{ total++; if((v||'').trim()) filled++; });
+      total++; if((s.levels||'').trim()) filled++;
+    });
+    return total? Math.min(1, filled/total) : 0;
+  }
+  if(id==='check'){
+    return state.check.filter(Boolean).length/CHECK_LIST.length;
+  }
+  return 0;
+}
+function updateProgress(){
+  const ids = ['lead','reply','pi','scripts','check'];
+  let sum=0, done=0;
+  ids.forEach(id=>{
+    const p = modProgress(id);
+    sum += p;
+    if(p>=0.8) done++;
+    const a = document.querySelector('.side a[data-id="'+id+'"]');
+    if(a){ a.classList.toggle('done', p>=0.8); const em=a.querySelector('em'); if(em) em.textContent = p>=0.8?'✓':Math.round(p*100)+'%'; }
+  });
+  const pct = Math.round(sum/ids.length*100);
+  const pf = document.getElementById('pf'); if(pf) pf.style.width = pct+'%';
+  const pe = document.getElementById('pct'); if(pe) pe.textContent = pct+'%';
+  const de = document.getElementById('doneCnt'); if(de) de.textContent = done;
+}
+
+/* ================= 输入绑定 ================= */
+main.addEventListener('input', e=>{
+  const t = e.target;
+  const mod = t.dataset.mod;
+  if(!mod) return;
+  applyChange(t, false);
+});
+
+main.addEventListener('change', e=>{
+  const t = e.target;
+  const mod = t.dataset.mod;
+  if(!mod) return;
+  applyChange(t, true);
+});
+
+function applyChange(t, isChange){
+  const mod = t.dataset.mod, k = t.dataset.k, idx = t.dataset.idx, val = t.value;
+
+  if(mod==='check'){
+    state.check[+idx] = !!t.checked;
+    t.closest('.chk').classList.toggle('on', !!t.checked);
+    const sp = t.closest('.chk').querySelector('span'); if(sp) sp.style.color = t.checked ? '#2F7D5B' : '#1F2937';
+  } else if(mod==='lead' && k==='dim'){
+    state.lead.dims[+idx] = Math.max(0, Math.min(2, +val||0));
+  } else if(mod==='reply' && k==='trade'){
+    state.reply.trade[t.dataset.val] = !!t.checked;
+    t.closest('.chk').classList.toggle('on', !!t.checked);
+  } else if(mod==='script'){
+    const i = +idx, sc = state.scripts[i];
+    if(!sc) return;
+    if(k==='levels'){
+      const on = t.checked;
+      let arr = String(sc.levels||'').split('').filter(Boolean);
+      if(on && !arr.includes(t.dataset.val)) arr.push(t.dataset.val);
+      if(!on) arr = arr.filter(x=>x!==t.dataset.val);
+      sc.levels = arr.sort().join('');
+      t.closest('.chk').classList.toggle('on', on);
+    } else {
+      sc[k] = val;
+      const wrap = t.closest('.f'); if(wrap) wrap.classList.toggle('filled', String(val).trim().length>0);
+    }
+  } else if(mod==='lead'){
+    state.lead[k] = val;
+    const wrap = t.closest('.f'); if(wrap) wrap.classList.toggle('filled', String(val).trim().length>0);
+  } else if(mod==='reply'){
+    state.reply[k] = val;
+    const wrap = t.closest('.f'); if(wrap) wrap.classList.toggle('filled', String(val).trim().length>0);
+  } else if(mod==='pi'){
+    state.pi[k] = val;
+    const wrap = t.closest('.f'); if(wrap) wrap.classList.toggle('filled', String(val).trim().length>0);
+  } else {
+    state[mod][k] = val;
+  }
+  dirty = true;
+  document.getElementById('saveState').textContent = '输入中…';
+  save();
+  refresh();
+}
+
+main.addEventListener('click', e=>{
+  const add = e.target.closest('#addSc');
+  if(add){
+    state.scripts.push(newScript()); save(); render();
+    return;
+  }
+  const del = e.target.closest('[data-delsc]');
+  if(del){
+    const i = +del.dataset.delsc;
+    if(state.scripts.length<=1) return;
+    if(!confirm('删除这条话术？内容会一起删掉。')) return;
+    state.scripts.splice(i,1); save(); render(); return;
+  }
+  const cp = e.target.closest('[data-copy]');
+  if(cp){ copyModule(cp.dataset.copy, cp); return; }
+  if(e.target.closest('#copyReply')){
+    copyText(replyText()).then(()=>flash(e.target.closest('#copyReply')));
+    return;
+  }
+  if(e.target.closest('#copyPi')){
+    copyText(piPlainText()).then(()=>flash(e.target.closest('#copyPi')));
+    return;
+  }
+});
+
+/* ================= 导出 Markdown ================= */
+const V = (mod,k)=> String(state[mod][k]||'').trim() || '待补';
+const SV = (i,k)=> String(state.scripts[i][k]||'').trim() || '待补';
+
+function leadMd(){
+  const gi = gradeInfo();
+  const L=[];
+  L.push('## 01 背调结论卡','');
+  L.push('- **客户标识**：'+V('lead','name'));
+  L.push('- **级别**：'+gi.grade+'（评分 '+gi.total+' / 10）'+(gi.capped?'　※ 实体查不到，最高只到 C 级':''));
+  L.push('- **评分明细**：'+DIMS.map((d,i)=>d[0]+' '+(state.lead.dims[i]||0)).join(' · '));
+  L.push('- **信息来源**：'+V('lead','source'));
+  L.push('- **依据（带来源的事实）**：'+V('lead','evidence'));
+  L.push('- **风险 / 红旗**：'+V('lead','risk'));
+  L.push('- **下一步动作**：'+V('lead','action')+'（系统建议：'+GRADE_RULE[gi.grade].text+'）');
+  L.push('- **复核时间**：'+V('lead','review'));
+  return L.join('\n');
+}
+
+function replyMd(){
+  const r = state.reply;
+  const on = TRADE.filter(x=>r.trade[x[0]]).map(x=>x[1]);
+  const L=[];
+  L.push('## 02 回复策略','');
+  L.push('- **收件人**：'+V('reply','to'));
+  L.push('- **① 复述**：'+V('reply','note'));
+  L.push('- **② 判断**：'+V('reply','judge'));
+  L.push('- **方案 A**：'+V('reply','aName')+' — '+V('reply','aPrice')+' · MOQ '+V('reply','aMoq')+' pcs · '+V('reply','aLead')+' days');
+  L.push('- **方案 B**：'+V('reply','bName')+' — '+V('reply','bPrice')+' · MOQ '+V('reply','bMoq')+' pcs · '+V('reply','bLead')+' days');
+  L.push('- **③ 一个动作**：'+V('reply','action'));
+  L.push('- **让利换回的条款**：'+(on.length?on.join(' / '):'无（未让利）'));
+  L.push('- **署名**：'+V('reply','sign'));
+  L.push('','```text', replyText(), '```');
+  return L.join('\n');
+}
+
+function piMd(){
+  const amt = piAmount(), valid = piValid(), leadEnd = piLeadEnd();
+  const L=[];
+  L.push('## 03 PI 十二字段','');
+  L.push('- **01 PI 编号**：'+V('pi','no'));
+  L.push('- **02 签发日期**：'+V('pi','date'));
+  L.push('- **03 卖方主体**：'+V('pi','seller'));
+  L.push('- **04 买方主体**：'+V('pi','buyer'));
+  L.push('- **05 货品与规格**：'+V('pi','goods'));
+  L.push('- **06 数量 × 单价**：'+V('pi','qty')+' pcs × '+ (state.pi.unit? 'USD '+state.pi.unit : '待补')+'　=　**'+ (amt||'待补') +'**');
+  L.push('- **07 贸易术语**：'+V('pi','terms'));
+  L.push('- **08 付款节点**：'+V('pi','pay'));
+  L.push('- **09 交期与起算点**：'+(state.pi.leadDays||'待补')+' 天，自 '+(state.pi.leadStart||'待补')+' 起'+(leadEnd?' → 预计 '+leadEnd:''));
+  L.push('- **10 质保与责任上限**：'+V('pi','warranty'));
+  L.push('- **11 有效期**：'+(state.pi.validDays||'待补')+' 天，至 '+(valid||'待补'));
+  L.push('- **12 回签**：客户签字 / 盖章 + 日期（回签或定金到账即生效）');
+  L.push('- **核对三个数字**：金额 '+(amt||'待补')+' ｜ 交期 '+(leadEnd||'待补')+' ｜ 有效期 '+(valid||'待补'));
+  return L.join('\n');
+}
+
+function scriptsMd(){
+  const L=[];
+  L.push('## 04 话术库','');
+  state.scripts.forEach((s,i)=>{
+    const sc = sceneOf(s.scene);
+    const lv = String(s.levels||'').trim() || 'AB';
+    L.push('### '+sc[1]+' '+sc[2]+'（'+lv.split('').join('/')+' 级）');
+    L.push('- **文件名**：'+sc[1]+'_'+sc[2].replace(/[ /]/g,'')+'_'+lv+'级.md');
+    L.push('- **场景**：'+sc[2]+' — '+sc[3]);
+    L.push('- **适用等级**：'+lv.split('').join(' / ')+' 级');
+    L.push('- **触发词（客户原话）**：'+SV(i,'trig'));
+    L.push('- **正文（带变量）**：'+SV(i,'body'));
+    L.push('- **边界**：'+SV(i,'boundary'));
+    L.push('- **结果记录**：用 '+SV(i,'used')+' 次 · 回 '+SV(i,'replied')+' 封 · 成单 '+SV(i,'won'));
+    L.push('');
+  });
+  return L.join('\n');
+}
+
+function checkMd(){
+  const L=[];
+  L.push('## 05 交付自检','');
+  CHECK_LIST.forEach((t,i)=>L.push('- '+(state.check[i]?'✅':'⬜')+' '+t));
+  return L.join('\n');
+}
+
+function moduleMd(id){
+  if(id==='lead') return leadMd();
+  if(id==='reply') return replyMd();
+  if(id==='pi') return piMd();
+  if(id==='scripts') return scriptsMd();
+  if(id==='check') return checkMd();
+  return '';
+}
+
+function fullMd(){
+  const L=[];
+  L.push('# 第三堂 AI 转化｜学员作业','');
+  L.push('生成时间：'+new Date().toLocaleString('zh-CN'));
+  L.push('');
+  L.push('## 建议归档位置','');
+  L.push('```');
+  L.push('03_转化/01_背调结论卡/　背调结论卡.md');
+  L.push('03_转化/02_回复策略/　　回复策略.md');
+  L.push('03_转化/03_PI/　　　　　PI_'+ (state.pi.no.trim()||'编号') +'.md');
+  state.scripts.forEach(s=>{
+    const sc = sceneOf(s.scene);
+    L.push('04_话术库/　　　　　　　'+sc[1]+'_'+sc[2].replace(/[ /]/g,'')+'_'+(String(s.levels||'').trim()||'AB')+'级.md');
+  });
+  L.push('05_跟进表/　　　　　　（客户 / 下次跟进日 / 状态）');
+  L.push('```');
+  L.push('');
+  [leadMd(), replyMd(), piMd(), scriptsMd(), checkMd()].forEach(x=>{ L.push(x); L.push('','---',''); });
+  L.push('> 说明：标「待补」的字段属于还没谈定或还没查实的条件。PI 发出前必须全部补齐，缺一个字段，就会在后面被拖一次。');
+  return L.join('\n');
+}
+
+function piPlainText(){
+  const p = state.pi, amt = piAmount(), valid = piValid(), leadEnd = piLeadEnd();
+  return [
+    'PROFORMA INVOICE',
+    'PI No. ' + (p.no||'待补') + '   Date ' + (p.date||'待补'),
+    '',
+    'SELLER: ' + (p.seller||'待补'),
+    'BUYER: ' + (p.buyer||'待补'),
+    '',
+    'Description: ' + (p.goods||'待补'),
+    'Qty: ' + (p.qty||'待补') + ' pcs   Unit: ' + (p.unit? 'USD '+p.unit : '待补') + '   Amount: ' + (amt||'待补'),
+    'TOTAL: ' + (amt||'待补'),
+    '',
+    'Trade term: ' + (p.terms||'待补'),
+    'Payment: ' + (p.pay||'待补'),
+    'Lead time: ' + (p.leadDays||'待补') + ' days from ' + (p.leadStart||'待补') + (leadEnd? ' (est. '+leadEnd+')' : ''),
+    'Valid until: ' + (valid||'待补'),
+    'Warranty: ' + (p.warranty||'待补'),
+    '',
+    'Accepted by buyer: __________________   Date: __________',
+    'For seller: __________________'
+  ].join('\n');
+}
+
+function download(name, text, mime){
+  const blob = new Blob(['\ufeff'+text], {type:(mime||'text/plain')+';charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();}, 1200);
+}
+
+function copyText(text){
+  if(navigator.clipboard && window.isSecureContext){
+    return navigator.clipboard.writeText(text);
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position='fixed'; ta.style.opacity='0';
+  document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); }catch(e){}
+  ta.remove();
+  return Promise.resolve();
+}
+
+function flash(btn){
+  if(!btn) return;
+  const old = btn.textContent;
+  btn.textContent = '已复制 ✓';
+  btn.style.borderColor = '#DDD6FE'; btn.style.color = '#7C3AED';
+  setTimeout(()=>{ btn.textContent = old; btn.style.borderColor=''; btn.style.color=''; }, 1600);
+}
+
+function copyModule(id, btn){
+  copyText(moduleMd(id)).then(()=>flash(btn));
+}
+
+/* ================= 顶栏动作 ================= */
+document.getElementById('btnMd').onclick = ()=>{
+  download('第三堂作业_AI转化.md', fullMd(), 'text/markdown');
+};
+document.getElementById('btnJson').onclick = ()=>{
+  download('工具卡备份_第三堂_'+new Date().toISOString().slice(0,10)+'.json',
+    JSON.stringify(state,null,2), 'application/json');
+};
+document.getElementById('btnPrint').onclick = ()=> window.print();
+document.getElementById('btnClear').onclick = ()=>{
+  if(!confirm('清空所有已填内容？不可撤销。建议先点「备份 .json」。')) return;
+  if(!confirm('再确认一次：真的清空全部 5 个模块？')) return;
+  state = blank();
+  try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){}
+  render();
+  window.scrollTo({top:0});
+  document.getElementById('saveState').textContent = '已清空';
+};
+
+/* 导入：隐藏 input */
+const imp = document.createElement('input');
+imp.type='file'; imp.accept='.json'; imp.style.display='none';
+document.body.appendChild(imp);
+imp.onchange = ()=>{
+  const f = imp.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = ()=>{
+    try{
+      const d = JSON.parse(r.result);
+      if(!confirm('导入会覆盖当前所有内容，继续？')) return;
+      state = Object.assign(blank(), d);
+      save(); render();
+    }catch(e){ alert('文件解析失败，请确认是本工具导出的 .json'); }
+  };
+  r.readAsText(f,'utf-8');
+  imp.value='';
+};
+document.addEventListener('keydown', e=>{
+  if(e.altKey && e.key==='i'){ imp.click(); }
+});
+
+/* 启动 */
+render();
+</script>
+</body>
+</html>
