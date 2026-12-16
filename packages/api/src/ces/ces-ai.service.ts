@@ -134,19 +134,22 @@ export class CesAiService {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), Math.min(upstreamTimeoutMs(), 15_000));
     let resp: Response;
+    let text = '';
     try {
       resp = await fetch(`${base}/models`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${key}` },
         signal: ctrl.signal,
       });
+      // 读 body 也放进超时范围内：只在拿到响应头时 clearTimeout 的话，上游返回头后
+      // 挂住 body 会让请求一直等到全局 30s 超时
+      text = await resp.text();
     } catch (e: any) {
       if (e?.name === 'AbortError') fail(504, 'UPSTREAM_TIMEOUT', `拉取 ${provider} 上游模型列表超时`);
       fail(502, 'UPSTREAM_NETWORK', `无法连接 ${provider} 上游模型服务`);
     } finally {
       clearTimeout(timer);
     }
-    const text = await resp.text();
     if (!resp.ok) {
       const um = this.upstreamErrorMessage(text);
       if (preset && [401, 403, 404, 405].includes(resp.status)) {

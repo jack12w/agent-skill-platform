@@ -769,8 +769,13 @@ export default function HubCesAiPage() {
                     setForm((f) => {
                       if (!f) return f;
                       const next = { ...f, upstream_model: v };
-                      // 新增模型时：先选了上游模型则自动带出对外模型名（可再改）
-                      if (f.isNew && !f.model.trim() && v.trim()) next.model = v.trim();
+                      // 新增模型时：只有当选中的是「上游列表里的完整模型 ID」才自动带出对外模型名。
+                      // 不能按「model 为空就同步」处理 —— 手输时每敲一个字符都触发 onChange，
+                      // 对外模型名会被卡死在第一个字符（如 d）。对外名已被手动改过也不覆盖。
+                      const id = v.trim();
+                      if (f.isNew && id && upModels.some((m) => m.id === id)) {
+                        if (!f.model.trim() || f.model.trim() === f.upstream_model.trim()) next.model = id;
+                      }
                       return next;
                     });
                   }}
