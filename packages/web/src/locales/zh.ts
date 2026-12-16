@@ -628,6 +628,7 @@ const zh = {
     comments: '评论管理',
     teams: '团队管理',
     feedbacks: '反馈建议',
+    customers: '客户管理',
     fdeLeads: 'FDE 预约',
     cesAi: 'CES 客户用量',
     logs: '操作日志',
