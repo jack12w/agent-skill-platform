@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException, NotFoundException, BadRequestException, ConflictException, HttpException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager, IsNull } from 'typeorm';
@@ -17,6 +17,8 @@ import * as crypto from 'crypto';
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     @InjectRepository(User)
     private userRepository: Repository<User>,
@@ -758,57 +760,369 @@ export class AuthService {
   }
 
   /**
-   * 合并账号：把 fromId 的数据(订阅/通知/技能)迁移到 toId 并去重，迁移微信身份，删除 fromId。
-   * 用于「邮箱用户误点微信登录生成小号」后的自动合并，避免用户持有两个账号。
+   * 合并账号：把 fromId 的全部数据迁移到 toId（含订单/权益/资金/插件订阅与设备绑定），删除 fromId。
+   * 用于「邮箱用户误点微信登录生成小号」「微信小号后绑邮箱」后的自动合并。
+   *
+   * 设计（2026-12-18 重写：原实现只迁了 4 张表，碰到 orders 外键直接回滚报错）：
+   *  1) 锁两行用户（FOR UPDATE）防并发合并；from 已不存在视为幂等成功；管理员账号拒绝合并（admin_logs 审计）。
+   *  2) 显式迁移有唯一约束/资金语义的表：冲突时合并（金额相加、到期取较晚、状态保活），绝不静默删除。
+   *  3) 插件数据（plugin_subscriptions / plugin_devices / plugin_auth_requests / ai_*）：用户 2026-12-18 明确授权
+   *     合并必须带走插件数据——这里只做「数据归属迁移」，不改插件订阅/席位业务逻辑；插件团按「并团 + 到期取晚」处理。
+   *  4) 运行时从 pg_constraint 发现所有指向 users 的外键：未显式列出的表统一 UPDATE 到 toId（迁移文件有缺漏也能覆盖），
+   *     复合外键直接拒绝合并（fail-closed）。
+   *  5) 任何 PG 约束错误（23503/23505/23502）→ 回滚并抛 409 友好文案，不把约束名/SQL 泄露给终端用户。
    */
   private async mergeAccounts(fromId: string, toId: string) {
-    await this.dataSource.transaction(async (manager) => {
-      const subRepo = manager.getRepository(Subscription);
-      const notiRepo = manager.getRepository(Notification);
-      const skillRepo = manager.getRepository(Skill);
-      const userRepo = manager.getRepository(User);
+    if (!fromId || !toId || fromId === toId) return;
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        // ── 1. 锁两行并校验角色 ──
+        const locked: Array<{ id: string; role: string; referred_by: string | null }> = await manager.query(
+          `SELECT id, role, referred_by FROM users WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`,
+          [[fromId, toId]],
+        );
+        const fromRow = locked.find((u) => u.id === fromId);
+        const toRow = locked.find((u) => u.id === toId);
+        if (!toRow) throw new BadRequestException('合并目标账号不存在');
+        if (!fromRow) return; // 已被并发合并 → 幂等返回
+        if (fromRow.role !== 'user') {
+          throw new ConflictException('管理员账号不支持自动合并，请联系人工处理');
+        }
 
-      // 订阅去重：删除 from 中与 to 重复的订阅，避免唯一约束冲突
-      await manager.query(
-        `DELETE FROM subscriptions s WHERE s.subscriber_id = $1 AND EXISTS (SELECT 1 FROM subscriptions e WHERE e.subscriber_id = $2 AND e.target_type = s.target_type AND e.target_id = s.target_id)`,
-        [fromId, toId],
+        // ── 2. 普通归属迁移（无唯一冲突风险的 FK 表）──
+        for (const sql of [
+          `UPDATE comments SET user_id = $2 WHERE user_id = $1`,
+          `UPDATE events SET user_id = $2 WHERE user_id = $1`,
+          `UPDATE feedbacks SET user_id = $2 WHERE user_id = $1`,
+          `UPDATE notifications SET user_id = $2 WHERE user_id = $1`,
+          `UPDATE orders SET user_id = $2 WHERE user_id = $1`,
+          `UPDATE order_items SET seller_user_id = $2 WHERE seller_user_id = $1`,
+          `UPDATE refunds SET applied_by = $2 WHERE applied_by = $1`,
+          `UPDATE refunds SET reviewed_by = $2 WHERE reviewed_by = $1`,
+          `UPDATE withdrawals SET user_id = $2 WHERE user_id = $1`,
+          `UPDATE withdrawals SET reviewed_by = $2 WHERE reviewed_by = $1`,
+          `UPDATE admin_logs SET admin_user_id = $2 WHERE admin_user_id = $1`,
+          `UPDATE skills SET owner_user_id = $2 WHERE owner_user_id = $1`,
+          `UPDATE skills SET created_by = $2 WHERE created_by = $1`,
+          `UPDATE memberships SET user_id = $2 WHERE user_id = $1`,
+        ]) {
+          await manager.query(sql, [fromId, toId]);
+        }
+
+        // ── 3. 邀请归因（users.referred_by 自引用外键）──
+        // 目标被 from 邀请过 → 作废（不能自己邀请自己）；目标无邀请人 → 继承 from 的；其余指向 from 的改指向 to
+        await manager.query(`UPDATE users SET referred_by = NULL WHERE id = $2 AND referred_by = $1`, [fromId, toId]);
+        if (!toRow.referred_by && fromRow.referred_by && fromRow.referred_by !== fromId && fromRow.referred_by !== toId) {
+          await manager.query(`UPDATE users SET referred_by = $2 WHERE id = $1`, [toId, fromRow.referred_by]);
+        }
+        await manager.query(
+          `UPDATE users SET referred_by = CASE WHEN id = $2 THEN NULL ELSE $2 END WHERE referred_by = $1`,
+          [fromId, toId],
+        );
+
+        // ── 4. 团队：先处理插件团（有 owner 唯一索引 uq_teams_owner_plugin，必须并团而不是裸改 owner）──
+        const fromPluginTeams: Array<{ id: string }> = await manager.query(
+          `SELECT id FROM teams WHERE owner_user_id = $1 AND kind = 'plugin' ORDER BY created_at ASC`,
+          [fromId],
+        );
+        const toPluginTeams: Array<{ id: string }> = await manager.query(
+          `SELECT id FROM teams WHERE owner_user_id = $1 AND kind = 'plugin' ORDER BY created_at ASC`,
+          [toId],
+        );
+        let keeperTeam = toPluginTeams[0]?.id || null;
+        for (const ft of fromPluginTeams) {
+          if (!keeperTeam) {
+            // 目标没有插件团：直接转移归属，订阅行在下面统一迁移
+            await manager.query(`UPDATE teams SET owner_user_id = $2 WHERE id = $1`, [ft.id, toId]);
+            keeperTeam = ft.id;
+            continue;
+          }
+          // 两个账号各有插件团 → 并团：成员、团队订阅、团队关注/申请全部并入 keeper，再删空团
+          await manager.query(
+            `INSERT INTO team_members (team_id, user_id, role, joined_at)
+             SELECT $2, user_id, role, joined_at FROM team_members WHERE team_id = $1
+             ON CONFLICT (team_id, user_id) DO NOTHING`,
+            [ft.id, keeperTeam],
+          );
+          await manager.query(`DELETE FROM team_members WHERE team_id = $1`, [ft.id]);
+
+          const teamSubs: Array<{ id: string; plugin_id: string }> = await manager.query(
+            `SELECT id, plugin_id FROM plugin_subscriptions WHERE team_id = $1`,
+            [ft.id],
+          );
+          for (const fs of teamSubs) {
+            const exist: Array<{ id: string }> = await manager.query(
+              `SELECT id FROM plugin_subscriptions WHERE user_id = $1 AND plugin_id = $2 AND team_id = $3 LIMIT 1`,
+              [toId, fs.plugin_id, keeperTeam],
+            );
+            if (exist.length) {
+              // 同一插件两边都有团队订阅：保留到期更晚者，设备绑定重指到保留行后删重复行
+              await manager.query(
+                `UPDATE plugin_subscriptions t
+                    SET expires_at = GREATEST(t.expires_at, f.expires_at),
+                        started_at = LEAST(t.started_at, f.started_at),
+                        status = CASE WHEN t.status = 'active' THEN 'active'
+                                      WHEN f.status = 'active' AND f.expires_at > now() THEN 'active'
+                                      ELSE t.status END
+                   FROM plugin_subscriptions f WHERE t.id = $1 AND f.id = $2`,
+                [exist[0].id, fs.id],
+              );
+              await manager.query(`UPDATE plugin_devices SET subscription_id = $2 WHERE subscription_id = $1`, [
+                fs.id,
+                exist[0].id,
+              ]);
+              await manager.query(`DELETE FROM plugin_subscriptions WHERE id = $1`, [fs.id]);
+            } else {
+              await manager.query(`UPDATE plugin_subscriptions SET team_id = $2, user_id = $3 WHERE id = $1`, [
+                fs.id,
+                keeperTeam,
+                toId,
+              ]);
+            }
+          }
+          // 团队关注 / 加入申请里指向被并团的 target_id 一并改指 keeper（去重后）
+          await manager.query(
+            `DELETE FROM subscriptions s WHERE s.target_type = 'team' AND s.target_id = $1
+               AND EXISTS (SELECT 1 FROM subscriptions e WHERE e.subscriber_id = s.subscriber_id AND e.target_type = 'team' AND e.target_id = $2)`,
+            [ft.id, keeperTeam],
+          );
+          await manager.query(
+            `UPDATE subscriptions SET target_id = $2 WHERE target_type = 'team' AND target_id = $1`,
+            [ft.id, keeperTeam],
+          );
+          await manager.query(
+            `UPDATE team_join_requests r SET team_id = $2 WHERE r.team_id = $1
+               AND NOT EXISTS (SELECT 1 FROM team_join_requests e WHERE e.team_id = $2 AND e.user_id = r.user_id)`,
+            [ft.id, keeperTeam],
+          );
+          await manager.query(`DELETE FROM team_join_requests WHERE team_id = $1`, [ft.id]);
+          await manager.query(`DELETE FROM teams WHERE id = $1`, [ft.id]);
+        }
+        // 非插件团（kind 非 plugin，无 owner 唯一约束）：直接转交
+        await manager.query(
+          `UPDATE teams SET owner_user_id = $2 WHERE owner_user_id = $1 AND kind IS DISTINCT FROM 'plugin'`,
+          [fromId, toId],
+        );
+
+        // 普通团队成员：先删目标已是成员的重复行，再迁移其余
+        await manager.query(
+          `DELETE FROM team_members tm WHERE tm.user_id = $1 AND EXISTS (SELECT 1 FROM team_members e WHERE e.team_id = tm.team_id AND e.user_id = $2)`,
+          [fromId, toId],
+        );
+        await manager.query(`UPDATE team_members SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+        await manager.query(
+          `DELETE FROM team_join_requests r WHERE r.user_id = $1 AND EXISTS (SELECT 1 FROM team_join_requests e WHERE e.team_id = r.team_id AND e.user_id = $2)`,
+          [fromId, toId],
+        );
+        await manager.query(`UPDATE team_join_requests SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+
+        // ── 5. 订阅 / 权益 / 创作者订阅（唯一约束冲突时合并语义）──
+        await manager.query(
+          `DELETE FROM subscriptions s WHERE s.subscriber_id = $1 AND EXISTS (SELECT 1 FROM subscriptions e WHERE e.subscriber_id = $2 AND e.target_type = s.target_type AND e.target_id = s.target_id)`,
+          [fromId, toId],
+        );
+        await manager.query(`UPDATE subscriptions SET subscriber_id = $2 WHERE subscriber_id = $1`, [fromId, toId]);
+
+        // 权益：同 (skill_id, license) 合并：永久(expires_at NULL)优先，否则取较晚到期；保留目标原 source/granted_at
+        await manager.query(
+          `UPDATE entitlements t
+              SET expires_at = CASE WHEN t.expires_at IS NULL OR f.expires_at IS NULL THEN NULL
+                                    ELSE GREATEST(t.expires_at, f.expires_at) END
+             FROM entitlements f
+            WHERE t.user_id = $2 AND f.user_id = $1 AND t.skill_id = f.skill_id AND t.license = f.license`,
+          [fromId, toId],
+        );
+        await manager.query(
+          `DELETE FROM entitlements f WHERE f.user_id = $1 AND EXISTS (SELECT 1 FROM entitlements t WHERE t.user_id = $2 AND t.skill_id = f.skill_id AND t.license = f.license)`,
+          [fromId, toId],
+        );
+        await manager.query(`UPDATE entitlements SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+
+        await manager.query(
+          `UPDATE creator_subscriptions t
+              SET expires_at = GREATEST(t.expires_at, f.expires_at),
+                  started_at = LEAST(t.started_at, f.started_at),
+                  status = CASE WHEN t.status = 'active' THEN 'active'
+                                WHEN f.status = 'active' AND f.expires_at > now() THEN 'active'
+                                ELSE t.status END
+             FROM creator_subscriptions f
+            WHERE t.user_id = $2 AND f.user_id = $1 AND t.target_type = f.target_type AND t.target_id = f.target_id`,
+          [fromId, toId],
+        );
+        await manager.query(
+          `DELETE FROM creator_subscriptions f WHERE f.user_id = $1 AND EXISTS (SELECT 1 FROM creator_subscriptions t WHERE t.user_id = $2 AND t.target_type = f.target_type AND t.target_id = f.target_id)`,
+          [fromId, toId],
+        );
+        await manager.query(`UPDATE creator_subscriptions SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+
+        // ── 6. 资金：余额合并（主键 user_id 冲突 → 各项金额相加、version+1，再删 from 行）──
+        await manager.query(
+          `UPDATE creator_balances t
+              SET available_cents = t.available_cents + f.available_cents,
+                  frozen_cents = t.frozen_cents + f.frozen_cents,
+                  total_earned_cents = t.total_earned_cents + f.total_earned_cents,
+                  total_withdrawn_cents = t.total_withdrawn_cents + f.total_withdrawn_cents,
+                  version = t.version + 1
+             FROM creator_balances f
+            WHERE t.user_id = $2 AND f.user_id = $1`,
+          [fromId, toId],
+        );
+        await manager.query(
+          `DELETE FROM creator_balances f WHERE f.user_id = $1 AND EXISTS (SELECT 1 FROM creator_balances t WHERE t.user_id = $2)`,
+          [fromId, toId],
+        );
+        await manager.query(`UPDATE creator_balances SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+
+        // 余额流水：幂等索引 (user_id, ref_id, biz_type, direction) 冲突时保留目标行，其余迁移
+        await manager.query(
+          `DELETE FROM balance_transactions f WHERE f.user_id = $1 AND f.ref_id IS NOT NULL
+             AND EXISTS (SELECT 1 FROM balance_transactions t WHERE t.user_id = $2 AND t.ref_id = f.ref_id AND t.biz_type = f.biz_type AND t.direction = f.direction)`,
+          [fromId, toId],
+        );
+        await manager.query(`UPDATE balance_transactions SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+
+        // ── 7. 插件数据迁移（仅数据归属；插件订阅/权益判定代码一行未改）──
+        // 7a. 个人插件订阅（team_id IS NULL，唯一键 (user_id, plugin_id)）：
+        await manager.query(
+          `UPDATE plugin_subscriptions t
+              SET expires_at = GREATEST(t.expires_at, f.expires_at),
+                  started_at = LEAST(t.started_at, f.started_at),
+                  status = CASE WHEN t.status = 'active' THEN 'active'
+                                WHEN f.status = 'active' AND f.expires_at > now() THEN 'active'
+                                ELSE t.status END
+             FROM plugin_subscriptions f
+            WHERE t.user_id = $2 AND f.user_id = $1 AND t.team_id IS NULL AND f.team_id IS NULL
+              AND t.plugin_id = f.plugin_id`,
+          [fromId, toId],
+        );
+        // 冲突被删的 from 订阅若有设备指向它，先把设备改挂到保留下来的目标订阅
+        await manager.query(
+          `UPDATE plugin_devices d SET subscription_id = t.id
+             FROM plugin_subscriptions f, plugin_subscriptions t
+            WHERE d.subscription_id = f.id AND f.user_id = $1 AND f.team_id IS NULL
+              AND t.user_id = $2 AND t.team_id IS NULL AND t.plugin_id = f.plugin_id`,
+          [fromId, toId],
+        );
+        await manager.query(
+          `DELETE FROM plugin_subscriptions f WHERE f.user_id = $1 AND f.team_id IS NULL
+             AND EXISTS (SELECT 1 FROM plugin_subscriptions t WHERE t.user_id = $2 AND t.team_id IS NULL AND t.plugin_id = f.plugin_id)`,
+          [fromId, toId],
+        );
+        await manager.query(`UPDATE plugin_subscriptions SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+
+        // 7b. 插件设备（唯一键 (user_id, plugin_id, device_id)）：
+        //     目标同设备已吊销、而来源仍有效 → 直接删掉目标那条吊销行，来源行随后整行迁过去
+        //     （不能把来源 token_hash 写给目标行：两行会暂时同 hash 撞 uq_plugin_devices_token）
+        await manager.query(
+          `DELETE FROM plugin_devices t
+            WHERE t.user_id = $2 AND t.revoked_at IS NOT NULL
+              AND EXISTS (SELECT 1 FROM plugin_devices f
+                           WHERE f.user_id = $1 AND f.plugin_id = t.plugin_id
+                             AND f.device_id = t.device_id AND f.revoked_at IS NULL)`,
+          [fromId, toId],
+        );
+        //     其余仍冲突的行（目标同设备仍有效，或两边都已吊销）：保留目标行，删来源重复行
+        await manager.query(
+          `DELETE FROM plugin_devices f WHERE f.user_id = $1
+             AND EXISTS (SELECT 1 FROM plugin_devices t WHERE t.user_id = $2 AND t.plugin_id = f.plugin_id AND t.device_id = f.device_id)`,
+          [fromId, toId],
+        );
+        await manager.query(`UPDATE plugin_devices SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+
+        // 7c. 其它插件 / AI 数据表（无 users 外键，纯归属列）
+        await manager.query(`UPDATE plugin_auth_requests SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+        await manager.query(`UPDATE ai_api_key SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+        await manager.query(`UPDATE ai_push_log SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+        await manager.query(`UPDATE ai_usage_event SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+        await manager.query(`UPDATE fde_leads SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+        await manager.query(`UPDATE ces_ai_usage SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+        await manager.query(`UPDATE referral_rewards SET referrer_id = $2 WHERE referrer_id = $1`, [fromId, toId]);
+        await manager.query(`UPDATE referral_rewards SET invitee_id = $2 WHERE invitee_id = $1`, [fromId, toId]);
+
+        // AI 数据集：唯一键 (user_id, vendor_slug, type, range_days, collected_at, seq) 去重后迁移
+        await manager.query(
+          `DELETE FROM ai_dataset f WHERE f.user_id = $1 AND EXISTS (
+             SELECT 1 FROM ai_dataset t WHERE t.user_id = $2 AND t.vendor_slug = f.vendor_slug
+               AND t.type = f.type AND t.range_days = f.range_days AND t.collected_at = f.collected_at AND t.seq = f.seq)`,
+          [fromId, toId],
+        );
+        await manager.query(`UPDATE ai_dataset SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+
+        // 活跃日志：主键 (user_id, day) 去重后迁移
+        await manager.query(
+          `DELETE FROM user_daily_active f WHERE f.user_id = $1 AND EXISTS (SELECT 1 FROM user_daily_active t WHERE t.user_id = $2 AND t.day = f.day)`,
+          [fromId, toId],
+        );
+        await manager.query(`UPDATE user_daily_active SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
+
+        // ── 8. 兜底：运行时发现所有指向 users 的外键，未显式处理的表统一迁移归属 ──
+        const knownCols = new Set([
+          'comments.user_id', 'events.user_id', 'feedbacks.user_id', 'notifications.user_id',
+          'orders.user_id', 'order_items.seller_user_id', 'refunds.applied_by', 'refunds.reviewed_by',
+          'withdrawals.user_id', 'withdrawals.reviewed_by', 'admin_logs.admin_user_id',
+          'skills.owner_user_id', 'skills.created_by', 'memberships.user_id',
+          'subscriptions.subscriber_id', 'team_members.user_id', 'team_join_requests.user_id',
+          'teams.owner_user_id', 'entitlements.user_id', 'creator_subscriptions.user_id',
+          'creator_balances.user_id', 'balance_transactions.user_id',
+        ]);
+        const fks: Array<{ tbl: string; col: string; ncols: number; name: string }> = await manager.query(
+          `SELECT quote_ident(c.relname) AS tbl,
+                  quote_ident(a.attname) AS col,
+                  con.conname AS name,
+                  array_length(con.conkey, 1)::int AS ncols
+             FROM pg_constraint con
+             JOIN pg_class c ON c.oid = con.conrelid
+             JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+            WHERE con.contype = 'f' AND con.confrelid = 'users'::regclass AND con.conrelid <> 'users'::regclass
+            ORDER BY 1, 2`,
+        );
+        for (const fk of fks) {
+          if (fk.ncols > 1) {
+            throw new ConflictException('账号存在无法自动合并的关联数据（复合外键），已记录，请联系客服处理');
+          }
+          const key = `${fk.tbl.replace(/"/g, '')}.${fk.col.replace(/"/g, '')}`;
+          if (knownCols.has(key)) continue;
+          await manager.query(`UPDATE ${fk.tbl} SET ${fk.col} = $2 WHERE ${fk.col} = $1`, [fromId, toId]);
+          this.logger.warn(`mergeAccounts generic FK migrated: ${key}`);
+        }
+
+        // ── 9. 微信身份/头像：仅填补目标缺失项，不覆盖目标已有身份 ──
+        // 用原生 SQL 读取（wechat_* 在实体里是 select:false；这里也不依赖 TypeORM 实体元数据）
+        const idRows: Array<Record<string, any>> = await manager.query(
+          `SELECT id, wechat_openid, wechat_openid_oa, wechat_openid_site, wechat_unionid, avatar_url
+             FROM users WHERE id IN ($1, $2)`,
+          [fromId, toId],
+        );
+        const fromWx = idRows.find((u) => u.id === fromId);
+        const toWx = idRows.find((u) => u.id === toId);
+        if (fromWx && toWx) {
+          const sets: string[] = [];
+          const vals: any[] = [];
+          for (const col of ['wechat_openid', 'wechat_openid_oa', 'wechat_openid_site', 'wechat_unionid', 'avatar_url']) {
+            if (!toWx[col] && fromWx[col]) {
+              vals.push(fromWx[col]);
+              sets.push(`${col} = $${vals.length}`);
+            }
+          }
+          if (sets.length) {
+            vals.push(toId);
+            await manager.query(`UPDATE users SET ${sets.join(', ')} WHERE id = $${vals.length}`, vals);
+          }
+        }
+        await manager.query(`DELETE FROM users WHERE id = $1`, [fromId]);
+        this.logger.log(`mergeAccounts ok from=${fromId} to=${toId}`);
+      });
+    } catch (e: any) {
+      if (e instanceof HttpException) throw e;
+      const code = e?.driverError?.code || e?.code || '';
+      const constraint = e?.driverError?.constraint || e?.constraint || '';
+      this.logger.error(
+        `mergeAccounts failed from=${fromId} to=${toId} code=${code || 'unknown'} constraint=${constraint || '-'}: ${e?.message || e}`,
       );
-      await subRepo.update({ subscriber_id: fromId }, { subscriber_id: toId });
-      await notiRepo.update({ user_id: fromId }, { user_id: toId });
-      await skillRepo.update({ owner_user_id: fromId }, { owner_user_id: toId });
-
-      // 团队归属：把 from 拥有的团队转交给 to。teams.owner_user_id 是 RESTRICT 外键（无 ON DELETE），
-      // 若不在删除 from 前改掉，删除 from 会因外键违反而失败，导致整个合并事务回滚。
-      await manager.query(`UPDATE teams SET owner_user_id = $2 WHERE owner_user_id = $1`, [fromId, toId]);
-
-      // 团队成员：先删 from 中与 to 重复的成员行（同一团队 to 已是成员，避免主键冲突），再迁移剩余
-      await manager.query(
-        `DELETE FROM team_members tm WHERE tm.user_id = $1 AND EXISTS (SELECT 1 FROM team_members e WHERE e.team_id = tm.team_id AND e.user_id = $2)`,
-        [fromId, toId],
-      );
-      await manager.query(`UPDATE team_members SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
-
-      // 评论 / 事件 / 反馈：转移归属。否则删除 from 时，comments/team_members 的 CASCADE 外键会
-      // 连带删除 from 的数据，events/feedbacks 的 SET NULL 外键会丢失归属，造成数据丢失。
-      await manager.query(`UPDATE comments SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
-      await manager.query(`UPDATE events SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
-      await manager.query(`UPDATE feedbacks SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
-
-      // 迁移微信身份到目标（仅填补目标缺失项，不覆盖已有身份）
-      // ⚠️ wechat_* 是 select:false 字段，普通 findOne 读不到，必须显式 select，
-      // 否则 from.wechat_* 为 undefined，合并后微信身份丢失、微信登录失效。
-      const from = await userRepo.findOne({ where: { id: fromId }, select: ['id', 'wechat_openid', 'wechat_openid_oa', 'wechat_openid_site', 'wechat_unionid', 'avatar_url'] });
-      const to = await userRepo.findOne({ where: { id: toId }, select: ['id', 'wechat_openid', 'wechat_openid_oa', 'wechat_openid_site', 'wechat_unionid', 'avatar_url'] });
-      if (from && to) {
-        let dirty = false;
-        if (!to.wechat_openid && from.wechat_openid) { to.wechat_openid = from.wechat_openid; dirty = true; }
-        if (!to.wechat_openid_oa && from.wechat_openid_oa) { to.wechat_openid_oa = from.wechat_openid_oa; dirty = true; }
-        if (!to.wechat_openid_site && from.wechat_openid_site) { to.wechat_openid_site = from.wechat_openid_site; dirty = true; }
-        if (!to.wechat_unionid && from.wechat_unionid) { to.wechat_unionid = from.wechat_unionid; dirty = true; }
-        if (!to.avatar_url && from.avatar_url) { to.avatar_url = from.avatar_url; dirty = true; }
-        if (dirty) await userRepo.save(to);
+      if (code === '23503' || code === '23505' || code === '23502') {
+        throw new ConflictException('该账号存在历史数据，暂时无法自动合并，已记录，请联系客服处理');
       }
-      await userRepo.delete({ id: fromId });
-    });
+      throw e;
+    }
   }
 }

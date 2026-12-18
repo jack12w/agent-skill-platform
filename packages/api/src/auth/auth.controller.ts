@@ -1,4 +1,4 @@
-import { Controller, Post, Patch, Get, Body, HttpCode, HttpStatus, UseGuards, UseInterceptors, UploadedFile, Request, Query, BadRequestException, Res } from '@nestjs/common';
+import { Controller, Post, Patch, Get, Body, HttpCode, HttpStatus, UseGuards, UseInterceptors, UploadedFile, Request, Query, BadRequestException, HttpException, Logger, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthService } from './auth.service';
@@ -6,6 +6,8 @@ import { AuthGuard } from './auth.guard';
 
 @Controller('auth')
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(private authService: AuthService) {}
 
   @Post('register')
@@ -185,8 +187,18 @@ export class AuthController {
     try {
       await this.authService.completeWechatBind(code, state);
       return res.redirect(`${base}/auth/wechat-bind-callback`);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '微信绑定失败';
+    } catch (err: any) {
+      // 只把「我们自己抛的 HttpException」文案透给前端；数据库/上游原始异常只进服务端日志，
+      // 绝不把 orders_user_id_fkey 之类的约束名 / SQL 细节经 URL 泄露给终端用户。
+      let message = '微信绑定失败，请稍后重试';
+      if (err instanceof HttpException) {
+        const resp = err.getResponse();
+        if (typeof resp === 'string') message = resp;
+        else if (resp && typeof (resp as any).message === 'string') message = (resp as any).message;
+        else if (Array.isArray((resp as any)?.message)) message = (resp as any).message.join('；');
+      } else {
+        this.logger.error(`wechatBindCallback unexpected error: ${err?.stack || err?.message || err}`);
+      }
       return res.redirect(`${base}/auth/wechat-bind-callback?error=${encodeURIComponent(message)}`);
     }
   }
