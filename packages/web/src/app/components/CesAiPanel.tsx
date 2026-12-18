@@ -80,6 +80,7 @@ type PriceRow = {
 type ProbeRouteResult = {
   priority: number;
   endpoint_url: string;
+  request_url?: string;
   ok: boolean;
   supported?: boolean;
   status?: number;
@@ -241,6 +242,7 @@ function probeDetailText(pr: ProbeResult): string {
     lines.push('');
     lines.push(`[${label}] ${r.ok ? '正常' : '失败'}${r.latency_ms != null ? ` · ${Math.round(r.latency_ms)}ms` : ''}`);
     lines.push(`  URL：${r.endpoint_url || '—'}`);
+    if (r.request_url && r.request_url !== r.endpoint_url) lines.push(`  实际请求：${r.request_url}`);
     if (r.status) lines.push(`  HTTP：${r.status}`);
     if (r.code) lines.push(`  错误码：${r.code}`);
     if (r.message) lines.push(`  信息：${r.message}`);
@@ -1115,10 +1117,10 @@ export default function CesAiPanel() {
                       {form.kind === 'search'
                         ? '填完整搜索接口 URL（可自定义/代理地址）；超时、5xx、429、401 时自动切换下一条备用接口。'
                         : form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL
-                          ? '填完整接口地址（如 https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding），不会自动拼 /embeddings；主接口失败自动切备用。'
+                          ? '填完整接口地址（如 https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding）；只填 Base URL（…/api/v1 或 …/compatible-mode/v1）时系统自动补全原生路径；主接口失败自动切备用。'
                           : form.kind === 'asr'
-                            ? '填提交任务完整接口地址（如 https://dashscope.aliyuncs.com/api/v1/services/audio/asr/transcription）；主接口失败自动切备用。'
-                            : '填 Base URL（如 https://host/v1），系统自动拼接 /chat/completions 或 /embeddings；主接口失败自动切备用。'}
+                            ? '填提交任务完整接口地址（如 https://dashscope.aliyuncs.com/api/v1/services/audio/asr/transcription）；只填 Base URL（…/api/v1）时系统自动补全；主接口失败自动切备用。'
+                            : '填 Base URL（如 https://api.deepseek.com/v1，百炼用 https://{业务空间}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1），系统自动拼接 /chat/completions 或 /embeddings；百炼填成 …/api/v1 也会自动改为 compatible-mode/v1；主接口失败自动切备用。'}
                     </div>
                   </div>
                   <button

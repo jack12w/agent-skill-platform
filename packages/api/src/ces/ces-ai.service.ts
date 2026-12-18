@@ -285,17 +285,48 @@ export class CesAiService {
     return { price, routes };
   }
 
+  /**
+   * 接口地址归一化 + 拼接。
+   * 后台常直接粘贴「Base URL」（如 https://{workspace}.cn-beijing.maas.aliyuncs.com/api/v1），
+   * 直接 POST 到 /api/v1 会被上游 404 Api not found；这里按协议自动补全真实端点：
+   *   - DashScope 原生（多模态向量 / ASR）：{origin}/api/v1/services/...
+   *   - 百炼 OpenAI 兼容（chat / 普通向量）：{origin}/compatible-mode/v1/{chat/completions|embeddings}
+   * 已有完整路径的原样保留（兼容自定义代理地址）。
+   */
   private buildUrl(route: GatewayRoute, kind: 'chat' | 'embedding' | 'search' | 'asr', protocol: string): string {
     const raw = String(route.endpoint_url || '').replace(/\/+$/, '');
+    // 只有域名，或只有 /v1 | /api/v1 | /compatible-mode/v1 的 Base URL（group1 为 origin）
+    const baseMatch = /^(https?:\/\/[^/]+?)(?:\/(?:api|compatible-mode)\/v1|\/v1)?$/i.exec(raw);
+    const origin = baseMatch ? baseMatch[1] : '';
+    const isAliyun = (() => {
+      try {
+        const h = new URL(raw).hostname.toLowerCase();
+        return /(^|\.)aliyuncs\.com$/.test(h) && (/(^|\.)maas\.aliyuncs\.com$/.test(h) || h.includes('dashscope'));
+      } catch {
+        return false;
+      }
+    })();
     if (kind === 'chat') {
+      if (origin && isAliyun) return `${origin}/compatible-mode/v1/chat/completions`;
       return /\/chat\/completions$/i.test(raw) ? raw : `${raw}/chat/completions`;
     }
     if (kind === 'embedding') {
-      // 多模态融合向量：endpoint_url 填的是完整上游地址（DashScope 原生 multimodal-embedding），原样使用
-      if (protocol === 'dashscope_multimodal') return raw;
+      if (protocol === 'dashscope_multimodal') {
+        // 多模态融合向量：完整端点原样使用；只填 Base URL 时补全 DashScope 原生路径
+        if (/\/services\/embeddings\/multimodal-embedding$/i.test(raw)) return `${raw}/multimodal-embedding`;
+        if (/\/multimodal-embedding\/multimodal-embedding$/i.test(raw)) return raw;
+        if (origin) return `${origin}/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding`;
+        return raw;
+      }
+      if (origin && isAliyun) return `${origin}/compatible-mode/v1/embeddings`;
       return /\/embeddings$/i.test(raw) ? raw : `${raw}/embeddings`;
     }
-    // 搜索 / 语音转文字：endpoint_url 原样使用（异步任务地址由用户的真实接口地址决定）
+    if (kind === 'asr') {
+      if (/\/services\/audio\/asr\/transcription$/i.test(raw)) return raw;
+      if (origin) return `${origin}/api/v1/services/audio/asr/transcription`;
+      return raw;
+    }
+    // 搜索：endpoint_url 原样使用（各搜索协议路径不统一）
     return raw;
   }
 
@@ -1042,6 +1073,8 @@ export class CesAiService {
       }
       const t0 = Date.now();
       let res: { ok: boolean; status: number; json?: any; text?: string; timeout?: boolean; network?: boolean; errMsg?: string };
+      // 实际发出的请求地址（可能由 buildUrl 从 Base URL 自动补全），随探测结果返回便于排障
+      let requestUrl = '';
       try {
         if (kind === 'chat') {
           const payload = {
@@ -1050,9 +1083,10 @@ export class CesAiService {
             max_tokens: 1,
             stream: false,
           };
+          requestUrl = this.buildUrl(probeRoute, 'chat', protocol);
           res = await this.attemptRoute(
             probeRoute,
-            this.buildUrl(probeRoute, 'chat', protocol),
+            requestUrl,
             'POST',
             this.buildHeaders(probeRoute, 'chat', protocol),
             payload,
@@ -1071,9 +1105,10 @@ export class CesAiService {
                 parameters: this.buildMultimodalParams(upstreamModel, {}, {}),
               }
             : { model: upstreamModel, input: 'ping' };
+          requestUrl = this.buildUrl(probeRoute, 'embedding', protocol);
           res = await this.attemptRoute(
             probeRoute,
-            this.buildUrl(probeRoute, 'embedding', protocol),
+            requestUrl,
             'POST',
             this.buildHeaders(probeRoute, 'embedding', protocol),
             payload,
@@ -1094,13 +1129,15 @@ export class CesAiService {
             }
           }
         } else if (kind === 'search') {
+          requestUrl = this.buildUrl(probeRoute, 'search', protocol);
           res = await this.searchUpstream(price, probeRoute, protocol, 'ping', 1);
         } else {
           const hdrs = this.buildHeaders(probeRoute, 'asr', protocol);
           hdrs['X-DashScope-Async'] = 'enable';
+          requestUrl = this.buildUrl(probeRoute, 'asr', protocol);
           res = await this.attemptRoute(
             probeRoute,
-            this.buildUrl(probeRoute, 'asr', protocol),
+            requestUrl,
             'POST',
             hdrs,
             { model: upstreamModel, input: { file_urls: [fileUrl] }, parameters: {} },
@@ -1113,15 +1150,16 @@ export class CesAiService {
         res = { ok: false, status: 0, errMsg: String(e?.message || e).slice(0, 200) };
       }
       const latency = Date.now() - t0;
+      const routeInfo = { ...base, request_url: requestUrl || this.buildUrl(probeRoute, kind, protocol) };
       if (res.ok) {
-        results.push({ ...base, ok: true, status: res.status || 200, latency_ms: latency });
+        results.push({ ...routeInfo, ok: true, status: res.status || 200, latency_ms: latency });
       } else {
         const cls =
           (res.status || 0) >= 200 && res.status < 300 && res.errMsg
             ? { code: 'UPSTREAM_BAD_RESPONSE', message: res.errMsg }
             : this.classifyFailure(res, kindLabel);
         results.push({
-          ...base, ok: false, status: res.status || 0, latency_ms: latency,
+          ...routeInfo, ok: false, status: res.status || 0, latency_ms: latency,
           code: cls.code, message: cls.message.slice(0, 300),
         });
       }
