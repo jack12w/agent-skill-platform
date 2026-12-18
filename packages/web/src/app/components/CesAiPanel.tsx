@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Modal from './Modal';
 
 /**
  * CES 业务中台 · 客户用量与模型单价（厂商后台 /hub/customers?tab=ces，与 FDE 预约同页 Tab）。
@@ -229,6 +230,48 @@ function probeTitle(pr: ProbeResult): string {
   return lines.join('\n');
 }
 
+function probeDetailText(pr: ProbeResult): string {
+  const lines: string[] = [];
+  lines.push(`模型：${pr.model}${pr.kind ? `（${kindLabel(String(pr.kind))}）` : ''}`);
+  if (pr.tested_at) lines.push(`检测时间：${new Date(pr.tested_at).toLocaleString()}`);
+  if (pr.error) lines.push(`错误：${pr.error}`);
+  else if (pr.message) lines.push(`结果：${pr.message}`);
+  for (const r of pr.routes || []) {
+    const label = r.priority === 0 ? '主接口' : `备用接口 ${r.priority}`;
+    lines.push('');
+    lines.push(`[${label}] ${r.ok ? '正常' : '失败'}${r.latency_ms != null ? ` · ${Math.round(r.latency_ms)}ms` : ''}`);
+    lines.push(`  URL：${r.endpoint_url || '—'}`);
+    if (r.status) lines.push(`  HTTP：${r.status}`);
+    if (r.code) lines.push(`  错误码：${r.code}`);
+    if (r.message) lines.push(`  信息：${r.message}`);
+  }
+  if (pr.note) lines.push('', pr.note);
+  return lines.join('\n');
+}
+
+/** 复制文本：优先 Clipboard API，非安全上下文回退 execCommand */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch { /* fallback */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
 export default function CesAiPanel() {
   const [tab, setTab] = useState<'usage' | 'prices'>('usage');
 
@@ -262,6 +305,9 @@ export default function CesAiPanel() {
   const [saving, setSaving] = useState(false);
   // 通信检测结果（key = model）：每次点击异步更新，不影响列表其它操作
   const [probeMap, setProbeMap] = useState<Record<string, ProbeResult>>({});
+  // 通信检测失败详情弹窗（居中显示完整报错，支持复制）
+  const [probeErr, setProbeErr] = useState<ProbeResult | null>(null);
+  const [probeCopied, setProbeCopied] = useState(false);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -480,18 +526,24 @@ export default function CesAiPanel() {
       if (!r.ok) {
         throw new Error(d?.error?.message || d?.message || `检测失败（${r.status}）`);
       }
-      setProbeMap((prev) => ({ ...prev, [p.model]: { ...(d as ProbeResult), model: p.model, kind: p.kind } }));
+      const pr: ProbeResult = { ...(d as ProbeResult), model: p.model, kind: p.kind };
+      setProbeMap((prev) => ({ ...prev, [p.model]: pr }));
+      // 检测失败（HTTP 200 但 ok=false，或请求异常）→ 弹居中详情弹窗，便于截图/复制完整报错
+      if (!pr.ok) {
+        setProbeErr(pr);
+        setProbeCopied(false);
+      }
     } catch (e: any) {
-      setProbeMap((prev) => ({
-        ...prev,
-        [p.model]: {
-          model: p.model,
-          kind: p.kind,
-          ok: false,
-          error: String(e?.message || '检测失败').slice(0, 200),
-          tested_at: new Date().toISOString(),
-        },
-      }));
+      const failed: ProbeResult = {
+        model: p.model,
+        kind: p.kind,
+        ok: false,
+        error: String(e?.message || '检测失败'),
+        tested_at: new Date().toISOString(),
+      };
+      setProbeMap((prev) => ({ ...prev, [p.model]: failed }));
+      setProbeErr(failed);
+      setProbeCopied(false);
     }
   };
 
@@ -779,8 +831,8 @@ export default function CesAiPanel() {
 
       {/* 客户用量明细弹窗 */}
       {detailUser && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setDetailUser(null)}>
-          <div className="bg-white rounded-xl w-full max-w-4xl max-h-[85vh] overflow-auto p-5" onClick={(e) => e.stopPropagation()}>
+        <Modal onClose={() => setDetailUser(null)}>
+          <div className="bg-white rounded-xl w-full max-w-4xl max-h-[85vh] overflow-auto p-5">
             <div className="flex items-start justify-between gap-3 mb-3">
               <div>
                 <h2 className="text-base font-bold text-neutral-900">用量明细 · {detailUser.email || detailUser.user_id.slice(0, 8)}</h2>
@@ -894,13 +946,13 @@ export default function CesAiPanel() {
               </>
             )}
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* 模型单价 新增/编辑弹窗 */}
       {form && (
-        <div className="fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4" onClick={() => setForm(null)}>
-          <div className="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-auto p-5" onClick={(e) => e.stopPropagation()}>
+        <Modal onClose={() => setForm(null)} align="top" closeOnBackdrop={false} closeOnEsc={false}>
+          <div className="bg-white rounded-xl w-full max-w-2xl max-h-[90vh] overflow-auto p-5">
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-base font-bold text-neutral-900">{form.isNew ? '添加模型' : `编辑模型 · ${form.model}`}</h2>
               <button onClick={() => setForm(null)} className="text-neutral-400 hover:text-neutral-700 text-xl leading-none">×</button>
@@ -1213,8 +1265,46 @@ export default function CesAiPanel() {
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
+
+      {/* 通信检测失败详情弹窗：居中、完整错误可选中复制（Modal 走 Portal，z-[100] 不被顶栏遮挡） */}
+      {probeErr && (() => {
+        const text = probeDetailText(probeErr);
+        const close = () => { setProbeErr(null); setProbeCopied(false); };
+        return (
+          <Modal onClose={close}>
+            <div className="bg-white rounded-xl w-full max-w-xl shadow-xl p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-neutral-900">通信检测失败</h2>
+                  <p className="text-[11px] text-neutral-500 mt-0.5">
+                    模型 <span className="font-mono text-neutral-700">{probeErr.model}</span>
+                    {probeErr.kind ? ` · ${kindLabel(String(probeErr.kind))}` : ''}
+                  </p>
+                </div>
+                <button onClick={close} className="text-neutral-400 hover:text-neutral-700 text-xl leading-none">×</button>
+              </div>
+              <pre className="mt-3 max-h-[45vh] overflow-auto rounded-lg border border-red-200 bg-red-50/60 p-3 text-xs leading-relaxed text-red-700 whitespace-pre-wrap break-all select-text">{text}</pre>
+              <div className="flex justify-end gap-2 mt-4">
+                <button
+                  onClick={async () => {
+                    const ok = await copyText(text);
+                    setProbeCopied(ok);
+                    if (ok) setTimeout(() => setProbeCopied(false), 1500);
+                  }}
+                  className="h-9 px-4 rounded-lg border border-neutral-200 text-sm text-neutral-600 hover:bg-neutral-50"
+                >
+                  {probeCopied ? '已复制' : '复制错误信息'}
+                </button>
+                <button onClick={close} className="h-9 px-4 rounded-lg bg-brand-600 text-white text-sm font-medium hover:bg-brand-700">
+                  关闭
+                </button>
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
     </div>
   );
 }

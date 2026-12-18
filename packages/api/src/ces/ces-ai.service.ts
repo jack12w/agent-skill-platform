@@ -779,11 +779,13 @@ export class CesAiService {
       result = (await this.callWithFailover(price, routes, 'asr', '语音转文字模型', async (route, protocol) => {
         if (action === 'submit') {
           const params = b.parameters && typeof b.parameters === 'object' ? b.parameters : {};
-          const payload = {
+          const payload: Record<string, any> = {
             model: route.upstream_model || price.upstream_model || price.model,
             input: { file_urls: [String(b.file_url).trim()] },
             parameters: params,
           };
+          // 文档可选参数：对话上下文（上下文增强，提升专有词汇识别准确率），原样透传到 input.context
+          if (Array.isArray(b.context) && b.context.length) payload.input.context = b.context;
           const hdrs = this.buildHeaders(route, 'asr', protocol);
           hdrs['X-DashScope-Async'] = 'enable';
           return this.attemptRoute(route, this.buildUrl(route, 'asr', protocol), 'POST', hdrs, payload);
