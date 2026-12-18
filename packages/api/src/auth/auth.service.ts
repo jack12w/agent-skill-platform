@@ -1039,11 +1039,32 @@ export class AuthService {
         await manager.query(`UPDATE referral_rewards SET referrer_id = $2 WHERE referrer_id = $1`, [fromId, toId]);
         await manager.query(`UPDATE referral_rewards SET invitee_id = $2 WHERE invitee_id = $1`, [fromId, toId]);
 
-        // AI 数据集：唯一键 (user_id, vendor_slug, type, range_days, collected_at, seq) 去重后迁移
+        // AI 数据集：两套部分唯一索引分别去重（0028/0029/0032）：
+        //   a) 快照行（dedupe_val IS NULL）唯一键 (user_id, vendor_slug, type, range_days, collected_at, seq)
+        //   b) 词级行（dedupe_val IS NOT NULL）唯一键 (user_id, vendor_slug, type, dedupe_val)
+        // 不能用同一组列混判：否则会把不同关键词的 dedupe 行误删，或让同关键词行在 UPDATE user_id 时撞唯一索引。
         await manager.query(
-          `DELETE FROM ai_dataset f WHERE f.user_id = $1 AND EXISTS (
-             SELECT 1 FROM ai_dataset t WHERE t.user_id = $2 AND t.vendor_slug = f.vendor_slug
-               AND t.type = f.type AND t.range_days = f.range_days AND t.collected_at = f.collected_at AND t.seq = f.seq)`,
+          `DELETE FROM ai_dataset f WHERE f.user_id = $1 AND f.dedupe_val IS NULL AND EXISTS (
+             SELECT 1 FROM ai_dataset t WHERE t.user_id = $2 AND t.dedupe_val IS NULL
+               AND t.vendor_slug = f.vendor_slug AND t.type = f.type AND t.range_days = f.range_days
+               AND t.collected_at = f.collected_at AND t.seq = f.seq)`,
+          [fromId, toId],
+        );
+        // 词级行：同一关键词两边都有时保留采集时间更新的一份（payload/count/schema_ver 覆盖到目标行）
+        await manager.query(
+          `UPDATE ai_dataset t
+              SET payload = f.payload, count = f.count, schema_ver = f.schema_ver, collected_at = f.collected_at
+             FROM ai_dataset f
+            WHERE t.user_id = $2 AND f.user_id = $1
+              AND t.dedupe_val IS NOT NULL AND f.dedupe_val IS NOT NULL
+              AND t.vendor_slug = f.vendor_slug AND t.type = f.type AND t.dedupe_val = f.dedupe_val
+              AND f.collected_at > t.collected_at`,
+          [fromId, toId],
+        );
+        await manager.query(
+          `DELETE FROM ai_dataset f WHERE f.user_id = $1 AND f.dedupe_val IS NOT NULL AND EXISTS (
+             SELECT 1 FROM ai_dataset t WHERE t.user_id = $2 AND t.dedupe_val IS NOT NULL
+               AND t.vendor_slug = f.vendor_slug AND t.type = f.type AND t.dedupe_val = f.dedupe_val)`,
           [fromId, toId],
         );
         await manager.query(`UPDATE ai_dataset SET user_id = $2 WHERE user_id = $1`, [fromId, toId]);
@@ -1119,7 +1140,7 @@ export class AuthService {
       this.logger.error(
         `mergeAccounts failed from=${fromId} to=${toId} code=${code || 'unknown'} constraint=${constraint || '-'}: ${e?.message || e}`,
       );
-      if (code === '23503' || code === '23505' || code === '23502') {
+      if (code === '23503' || code === '23505' || code === '23502' || code === '23514') {
         throw new ConflictException('该账号存在历史数据，暂时无法自动合并，已记录，请联系客服处理');
       }
       throw e;

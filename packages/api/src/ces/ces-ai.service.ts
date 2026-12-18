@@ -606,6 +606,47 @@ export class CesAiService {
     return data;
   }
 
+  /**
+   * 多模态向量（dashscope_multimodal）的 parameters 构造 —— 真实调用与通信检测共用同一份逻辑。
+   *
+   * 阿里云百炼多模态向量各模型能力不同（官方 API 文档）：
+   *   - enable_fusion 仅 qwen3-vl-embedding 支持（默认 false=每个内容各自一个向量；true=融合成一个向量）
+   *   - dimension 可选，默认值因模型而异：qwen3-vl-embedding 2560、tongyi-embedding-vision-plus 1152、
+   *     tongyi-embedding-vision-flash 768、multimodal-embedding-v1 固定 1024 且不接受 dimension 参数
+   * 旧实现把所有模型都写死 {dimension:1024, enable_fusion:true}：除 qwen3-vl-embedding 外的多模态模型
+   * 真实调用会 400，而探针不带 parameters 却能通过（假绿）。现口径：
+   *   - 调用方显式传的 parameters / dimension / enable_fusion 原样优先；
+   *   - 未传时只给支持的模型补默认（qwen3-vl-embedding：1024 维 + 融合；vision-plus：1024 维）；
+   *   - 其余模型不带这些参数，走上游自身默认。
+   */
+  private buildMultimodalParams(
+    upstreamModel: string,
+    pInRaw: any,
+    body: Record<string, any>,
+  ): Record<string, any> {
+    const m = String(upstreamModel || '').toLowerCase();
+    const pIn: Record<string, any> = pInRaw && typeof pInRaw === 'object' ? { ...pInRaw } : {};
+    const isQwen3Vl = m.includes('qwen3-vl-embedding');
+    const supportsDim1024 = isQwen3Vl || m.includes('tongyi-embedding-vision-plus');
+    const rawDim =
+      pIn.dimension !== undefined ? Number(pIn.dimension)
+      : body?.dimension !== undefined ? Number(body.dimension) : NaN;
+    if (Number.isFinite(rawDim) && rawDim > 0) pIn.dimension = Math.floor(rawDim);
+    else {
+      delete pIn.dimension;
+      if (supportsDim1024) pIn.dimension = 1024;
+    }
+    const rawFusion =
+      pIn.enable_fusion !== undefined ? pIn.enable_fusion
+      : body?.enable_fusion !== undefined ? body.enable_fusion : undefined;
+    if (rawFusion !== undefined) pIn.enable_fusion = !!rawFusion;
+    else {
+      delete pIn.enable_fusion;
+      if (isQwen3Vl) pIn.enable_fusion = true;
+    }
+    return pIn;
+  }
+
   /** POST /api/ces/ai/embeddings
    *  普通协议（openai）：{model, input: "文本" | ["文本"],
    *  多模态融合向量协议（dashscope_multimodal）：{model, input:{contents:[{text}|{image}]}, parameters:{dimension, enable_fusion}}
@@ -640,19 +681,12 @@ export class CesAiService {
           const contents = isContentsInput
             ? (input as any).contents
             : (Array.isArray(input) ? input : [input]).map((t: any) => ({ text: String(t) }));
+          const upstreamModel = route.upstream_model || price.upstream_model || price.model;
           payload = {
-            model: route.upstream_model || price.upstream_model || price.model,
+            model: upstreamModel,
             input: { contents },
-            parameters: {
-              ...pIn,
-              dimension: Number(pIn.dimension) || Number(b.dimension) || 1024,
-              enable_fusion:
-                pIn.enable_fusion !== undefined
-                  ? !!pIn.enable_fusion
-                  : b.enable_fusion !== undefined
-                    ? !!b.enable_fusion
-                    : true,
-            },
+            // dimension / enable_fusion 按模型能力给默认值：写死发给所有多模态模型会让非 qwen3-vl 模型 400
+            parameters: this.buildMultimodalParams(upstreamModel, pIn, b),
           };
         } else {
           payload = {
@@ -1026,10 +1060,14 @@ export class CesAiService {
           }
         } else if (kind === 'embedding') {
           const isMm = protocol === 'dashscope_multimodal';
-          // 探针只发最小请求体：不加硬编码 parameters（enable_fusion 只有 qwen3-vl-embedding 支持，
-          // 其他多模态模型会 400 误判不可用）。需要默认维度时上游有默认值。
+          // 探针与真实调用共用 buildMultimodalParams（同样按模型能力带默认参数），保证检测结果可信：
+          // 探针通过 = 真实请求体在同等参数下也能被上游接受（不会出现探针假绿、调用 400）。
           const payload = isMm
-            ? { model: upstreamModel, input: { contents: [{ text: 'ping' }] } }
+            ? {
+                model: upstreamModel,
+                input: { contents: [{ text: 'ping' }] },
+                parameters: this.buildMultimodalParams(upstreamModel, {}, {}),
+              }
             : { model: upstreamModel, input: 'ping' };
           res = await this.attemptRoute(
             probeRoute,
