@@ -78,6 +78,7 @@ const CREDENTIALED_POST_WHITELIST = [
   '/api/ces/ai/embeddings',
   '/api/ces/ai/search',
   '/api/ces/ai/read',
+  '/api/ces/ai/asr',
 ];
 
 /** 是否命中只读白名单（仅 GET/HEAD，写操作一律不豁免） */

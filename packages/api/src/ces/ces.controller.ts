@@ -56,6 +56,13 @@ export class CesController {
     return this.ai.embeddings(req.headers as Record<string, any>, body || {});
   }
 
+  @Post('ai/asr')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  asr(@Req() req: Request, @Body() body: any) {
+    return this.ai.asr(req.headers as Record<string, any>, body || {});
+  }
+
   @Post('ai/search')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')

@@ -258,7 +258,7 @@ export class CesAiService {
     this.breakers.delete(routeId);
   }
 
-  private async resolveModel(modelRaw: unknown, expectKind: 'chat' | 'embedding' | 'search'): Promise<{
+  private async resolveModel(modelRaw: unknown, expectKind: 'chat' | 'embedding' | 'search' | 'asr'): Promise<{
     price: PriceRow;
     routes: GatewayRoute[];
   }> {
@@ -285,20 +285,23 @@ export class CesAiService {
     return { price, routes };
   }
 
-  private buildUrl(route: GatewayRoute, kind: 'chat' | 'embedding' | 'search', protocol: string): string {
+  private buildUrl(route: GatewayRoute, kind: 'chat' | 'embedding' | 'search' | 'asr', protocol: string): string {
     const raw = String(route.endpoint_url || '').replace(/\/+$/, '');
     if (kind === 'chat') {
       return /\/chat\/completions$/i.test(raw) ? raw : `${raw}/chat/completions`;
     }
     if (kind === 'embedding') {
+      // 多模态融合向量：endpoint_url 填的是完整上游地址（DashScope 原生 multimodal-embedding），原样使用
+      if (protocol === 'dashscope_multimodal') return raw;
       return /\/embeddings$/i.test(raw) ? raw : `${raw}/embeddings`;
     }
+    // 搜索 / 语音转文字：endpoint_url 原样使用（异步任务地址由用户的真实接口地址决定）
     return raw;
   }
 
   private buildHeaders(
     route: GatewayRoute,
-    kind: 'chat' | 'embedding' | 'search',
+    kind: 'chat' | 'embedding' | 'search' | 'asr',
     protocol: string,
   ): Record<string, string> {
     const h: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -392,7 +395,7 @@ export class CesAiService {
   private async callWithFailover(
     price: PriceRow,
     routes: GatewayRoute[],
-    kind: 'chat' | 'embedding' | 'search',
+    kind: 'chat' | 'embedding' | 'search' | 'asr',
     kindLabel: string,
     attempt: (route: GatewayRoute, protocol: string) => Promise<{
       ok: boolean;
@@ -513,7 +516,7 @@ export class CesAiService {
   private async recordFailureUsage(
     auth: { userId?: string; deviceId?: string },
     price: PriceRow,
-    kind: 'chat' | 'embedding' | 'search',
+    kind: 'chat' | 'embedding' | 'search' | 'asr',
     errorCode: string,
     reqId: string,
     routeId?: number | null,
@@ -603,32 +606,66 @@ export class CesAiService {
     return data;
   }
 
-  /** POST /api/ces/ai/embeddings */
+  /** POST /api/ces/ai/embeddings
+   *  普通协议（openai）：{model, input: "文本" | ["文本"],
+   *  多模态融合向量协议（dashscope_multimodal）：{model, input:{contents:[{text}|{image}]}, parameters:{dimension, enable_fusion}}
+   *  上游 usage 分模态返回 image_tokens / input_tokens，分别按 文本输入价 / 图片输入价 记账。 */
   async embeddings(headers: Record<string, any>, body: any) {
     const auth = await this.authOrFail(headers);
     this.checkRate(auth.deviceId);
     const reqId = randomUUID();
     const b = body || {};
     const input = b.input;
+    const isContentsInput =
+      !!input && typeof input === 'object' && !Array.isArray(input) && Array.isArray((input as any).contents);
     const inputOk =
+      isContentsInput ||
       (typeof input === 'string' && input.length > 0) ||
       (Array.isArray(input) && input.length > 0 && input.every((x: any) => typeof x === 'string'));
-    if (!inputOk) fail(400, 'INVALID_REQUEST', 'input 需为非空字符串或字符串数组');
+    if (!inputOk) {
+      fail(400, 'INVALID_REQUEST', 'input 需为非空字符串、字符串数组，或 {contents:[{text}|{image}]} 多模态内容');
+    }
 
     const { price, routes } = await this.resolveModel(b.model, 'embedding');
-    let result: { data: any; route: GatewayRoute };
+    const isMm = price.protocol === 'dashscope_multimodal';
+    if (!isMm && isContentsInput) {
+      fail(400, 'INVALID_REQUEST', '当前向量模型协议只接受文本 input；多模态内容需使用 dashscope_multimodal 协议的模型');
+    }
+    let result: { data: any; route: GatewayRoute; protocol: string };
     try {
-      result = await this.callWithFailover(price, routes, 'embedding', '上游向量模型', async (route, protocol) => {
-        const payload: any = {
-          model: route.upstream_model || price.upstream_model || price.model,
-          input,
-        };
-        for (const k of ['dimensions', 'encoding_format']) {
-          if (b[k] !== undefined) payload[k] = b[k];
+      result = (await this.callWithFailover(price, routes, 'embedding', '上游向量模型', async (route, protocol) => {
+        let payload: any;
+        if (protocol === 'dashscope_multimodal') {
+          const pIn = b.parameters && typeof b.parameters === 'object' ? b.parameters : {};
+          const contents = isContentsInput
+            ? (input as any).contents
+            : (Array.isArray(input) ? input : [input]).map((t: any) => ({ text: String(t) }));
+          payload = {
+            model: route.upstream_model || price.upstream_model || price.model,
+            input: { contents },
+            parameters: {
+              ...pIn,
+              dimension: Number(pIn.dimension) || Number(b.dimension) || 1024,
+              enable_fusion:
+                pIn.enable_fusion !== undefined
+                  ? !!pIn.enable_fusion
+                  : b.enable_fusion !== undefined
+                    ? !!b.enable_fusion
+                    : true,
+            },
+          };
+        } else {
+          payload = {
+            model: route.upstream_model || price.upstream_model || price.model,
+            input,
+          };
+          for (const k of ['dimensions', 'encoding_format']) {
+            if (b[k] !== undefined) payload[k] = b[k];
+          }
         }
         const url = this.buildUrl(route, 'embedding', protocol);
         return this.attemptRoute(route, url, 'POST', this.buildHeaders(route, 'embedding', protocol), payload);
-      }) as any;
+      })) as any;
     } catch (e: any) {
       const f = e?.final || { status: 502, code: 'UPSTREAM_ERROR', message: '上游向量模型调用失败' };
       const rid = e?.route?.id ?? null;
@@ -639,8 +676,24 @@ export class CesAiService {
 
     const data = result.data || {};
     const u = data.usage || {};
-    const prompt = intOf(u.prompt_tokens) || intOf(u.total_tokens);
-    const total = intOf(u.total_tokens) || prompt;
+    const mm = result.protocol === 'dashscope_multimodal';
+    // DashScope 多模态向量 usage 各版本字段不同：
+    //  - 新版本：usage.input_tokens（文本+图片合计）+ usage.input_tokens_details.{text_tokens,image_tokens}
+    //  - 旧/部分版本：顶层 usage.image_tokens + usage.input_tokens（同样含图片）
+    // 文本只按 text_tokens（或 input_tokens - image_tokens）计费，图片按 image_tokens 单独计费，
+    // 否则图片 token 被重复按文本价算、且图片单价永远不生效。
+    const details = u.input_tokens_details && typeof u.input_tokens_details === 'object' ? u.input_tokens_details : null;
+    const mmInput = intOf(u.input_tokens ?? u.prompt_tokens);
+    let prompt = 0;
+    let imageTokens = 0;
+    if (mm) {
+      imageTokens = intOf(details?.image_tokens) || intOf(u.image_tokens);
+      const textFromDetails = intOf(details?.text_tokens);
+      prompt = textFromDetails || (imageTokens ? Math.max(0, mmInput - imageTokens) : mmInput);
+    } else {
+      prompt = intOf(u.prompt_tokens) || intOf(u.total_tokens);
+    }
+    const total = intOf(u.total_tokens) || prompt + imageTokens;
     await this.ces.recordUsage({
       userId: auth.userId,
       deviceId: auth.deviceId,
@@ -652,10 +705,99 @@ export class CesAiService {
       totalTokens: total,
       inputPrice: price.input_price_per_1m,
       outputPrice: price.output_price_per_1m,
+      imageTokens,
+      imagePrice: price.price_in_image_per_1m,
       routeId: result.route.id,
       status: 'ok',
       requestId: reqId,
     });
+    return data;
+  }
+
+  /** POST /api/ces/ai/asr —— 语音转文字（DashScope 异步录音文件识别）
+   *  入站：{model, action:'submit'|'query', file_url? / task_id?, parameters?}
+   *  submit：POST 上游 endpoint_url（原样），带 X-DashScope-Async: enable 头，body {model, input:{file_urls:[file_url]}, parameters}
+   *  query：GET 查询地址；read_endpoint_url 支持 "{task_id}" 占位；未填时默认取 endpoint_url 同源 /api/v1/tasks/{task_id}
+   *  返回上游 JSON 原样；按 token 记账（上游 usage 有 input_tokens/output_tokens 时记，没有则记 0）。 */
+  async asr(headers: Record<string, any>, body: any) {
+    const auth = await this.authOrFail(headers);
+    this.checkRate(auth.deviceId);
+    const reqId = randomUUID();
+    const b = body || {};
+    const action = String(b.action || 'submit').trim().toLowerCase();
+    if (action !== 'submit' && action !== 'query') {
+      fail(400, 'INVALID_REQUEST', 'action 只能是 submit（提交任务）或 query（查询结果）');
+    }
+    if (action === 'submit') {
+      const fileUrl = String(b.file_url || '').trim();
+      if (!/^https?:\/\//i.test(fileUrl)) {
+        fail(400, 'INVALID_REQUEST', 'file_url 必须是公网 http(s) 地址（语音转文字上游只接受公网 URL）');
+      }
+    } else if (!String(b.task_id || '').trim()) {
+      fail(400, 'INVALID_REQUEST', 'task_id 不能为空');
+    }
+    const { price, routes } = await this.resolveModel(b.model, 'asr');
+    if ((price.protocol || '') !== 'dashscope_asr_async') {
+      fail(400, 'INVALID_PROTOCOL', '语音转文字模型协议必须是 dashscope_asr_async');
+    }
+    let result: { data: any; route: GatewayRoute; protocol: string };
+    try {
+      result = (await this.callWithFailover(price, routes, 'asr', '语音转文字模型', async (route, protocol) => {
+        if (action === 'submit') {
+          const params = b.parameters && typeof b.parameters === 'object' ? b.parameters : {};
+          const payload = {
+            model: route.upstream_model || price.upstream_model || price.model,
+            input: { file_urls: [String(b.file_url).trim()] },
+            parameters: params,
+          };
+          const hdrs = this.buildHeaders(route, 'asr', protocol);
+          hdrs['X-DashScope-Async'] = 'enable';
+          return this.attemptRoute(route, this.buildUrl(route, 'asr', protocol), 'POST', hdrs, payload);
+        }
+        const taskId = encodeURIComponent(String(b.task_id).trim());
+        const readRaw = String(route.read_endpoint_url || '').trim();
+        let url: string;
+        if (readRaw) {
+          url = readRaw.includes('{task_id}')
+            ? readRaw.replace(/\{task_id\}/g, taskId)
+            : `${readRaw.replace(/\/+$/, '')}/${taskId}`;
+        } else {
+          const u = new URL(route.endpoint_url);
+          url = `${u.origin}/api/v1/tasks/${taskId}`;
+        }
+        return this.attemptRoute(route, url, 'GET', this.buildHeaders(route, 'asr', protocol), undefined);
+      })) as any;
+    } catch (e: any) {
+      const f = e?.final || { status: 502, code: 'UPSTREAM_ERROR', message: '语音转文字模型调用失败' };
+      const rid = e?.route?.id ?? null;
+      await this.recordFailureUsage(auth, price, 'asr', String(f.code || 'UPSTREAM_ERROR'), reqId, rid);
+      this.logger.warn(`asr failed model=${price.model} code=${f.code}`);
+      fail(f.status || 502, f.code || 'UPSTREAM_ERROR', f.message || '语音转文字模型调用失败');
+    }
+    const data = result.data || {};
+    const u = data.usage || data.output?.usage || {};
+    const prompt = intOf(u.input_tokens ?? u.prompt_tokens);
+    const completion = intOf(u.output_tokens ?? u.completion_tokens);
+    const total = intOf(u.total_tokens) || prompt + completion;
+    // 异步转写：submit 与每次 query 轮询都是合法 2xx，但没有 usage 的调用（submit / 未完成轮询）
+    // 不产生费用也不记账，避免一次转写被算成 N 次调用；真正的用量只在返回 usage 的那次 query 记一行。
+    if (prompt || completion || total) {
+      await this.ces.recordUsage({
+        userId: auth.userId,
+        deviceId: auth.deviceId,
+        kind: 'asr',
+        model: price.model,
+        promptTokens: prompt,
+        cacheHitTokens: 0,
+        completionTokens: completion,
+        totalTokens: total,
+        inputPrice: price.input_price_per_1m,
+        outputPrice: price.output_price_per_1m,
+        routeId: result.route.id,
+        status: 'ok',
+        requestId: reqId,
+      });
+    }
     return data;
   }
 
@@ -803,6 +945,171 @@ export class CesAiService {
       title: String(it.title || '').slice(0, 200),
       text: text.slice(0, maxChars),
       calls: 1,
+    };
+  }
+
+  /**
+   * 管理后台「通信检测」（2026-12-18）：用最小探针请求逐条探测某模型启用中的主/备用接口，
+   * 返回每条路由是否可用、耗时、失败原因；不写客户用量、不动熔断状态。
+   * - chat：1 条消息 + max_tokens=1，校验 choices
+   * - embedding：文本 "ping"（多模态协议发 {text}），校验 data 数组
+   * - search：query="ping"、count=1（会产生 1 次上游调用成本）
+   * - asr：需要 opts.file_url（公网音频），提交一次异步任务校验 task_id
+   */
+  async probeModel(modelRaw: unknown, opts?: { file_url?: string }) {
+    const model = String(modelRaw || '').trim();
+    if (!model) fail(400, 'INVALID_REQUEST', '缺少 model 参数');
+    const price = await this.ces.getPrice(model, false);
+    if (!price) fail(404, 'NO_MODEL', `模型 ${model} 未在平台模型表中配置`);
+    const kind = price.kind as 'chat' | 'embedding' | 'search' | 'asr';
+    const protocol =
+      kind === 'search'
+        ? price.protocol || 'bocha'
+        : kind === 'embedding'
+          ? price.protocol || 'openai'
+          : kind === 'asr'
+            ? 'dashscope_asr_async'
+            : 'openai';
+    const kindLabel = kind === 'chat' ? '上游模型' : kind === 'embedding' ? '上游向量模型' : kind === 'search' ? '上游搜索模型' : '上游语音转文字模型';
+    const env = price.provider && price.provider !== 'custom' ? upstreamConfig(price.provider) : { base: '', key: '' };
+    const routes: GatewayRoute[] = (await this.ces.getGatewayRoutes(model))
+      .map((r) => ({
+        ...r,
+        endpoint_url: String(r.endpoint_url || env.base || '').replace(/\/+$/, ''),
+        api_key: r.api_key || env.key || '',
+      }))
+      .filter((r) => !!r.endpoint_url);
+    if (!routes.length) {
+      fail(503, 'UPSTREAM_NOT_CONFIGURED', `模型 ${model} 没有启用中的接口配置（请先在编辑模型里添加并启用接口）`);
+    }
+    const fileUrl = String(opts?.file_url || '').trim();
+    if (kind === 'asr' && fileUrl && !/^https?:\/\//i.test(fileUrl)) {
+      fail(400, 'INVALID_REQUEST', '音频地址必须是公网 http(s) 链接');
+    }
+    const results: Array<Record<string, any>> = [];
+    for (const route of routes) {
+      const upstreamModel = route.upstream_model || price.upstream_model || price.model;
+      // 探针超时封顶 20s，避免管理页一直转圈
+      const probeRoute: GatewayRoute = { ...route, timeout_sec: Math.min(Number(route.timeout_sec) || 60, 20) };
+      const base: Record<string, any> = {
+        priority: route.priority,
+        endpoint_url: route.endpoint_url,
+        timeout_sec: probeRoute.timeout_sec,
+      };
+      if (kind === 'asr' && !fileUrl) {
+        results.push({
+          ...base, ok: false, supported: false, status: 0, latency_ms: 0,
+          code: 'PROBE_NEEDS_FILE_URL',
+          message: '语音转文字检测需要提供公网音频地址（http/https），会提交一次真实转写任务',
+        });
+        continue;
+      }
+      const t0 = Date.now();
+      let res: { ok: boolean; status: number; json?: any; text?: string; timeout?: boolean; network?: boolean; errMsg?: string };
+      try {
+        if (kind === 'chat') {
+          const payload = {
+            model: upstreamModel,
+            messages: [{ role: 'user', content: 'ping' }],
+            max_tokens: 1,
+            stream: false,
+          };
+          res = await this.attemptRoute(
+            probeRoute,
+            this.buildUrl(probeRoute, 'chat', protocol),
+            'POST',
+            this.buildHeaders(probeRoute, 'chat', protocol),
+            payload,
+          );
+          if (res.ok && !Array.isArray(res.json?.choices)) {
+            res = { ok: false, status: res.status, errMsg: '上游响应缺少 choices（可能不是对话接口）' };
+          }
+        } else if (kind === 'embedding') {
+          const isMm = protocol === 'dashscope_multimodal';
+          // 探针只发最小请求体：不加硬编码 parameters（enable_fusion 只有 qwen3-vl-embedding 支持，
+          // 其他多模态模型会 400 误判不可用）。需要默认维度时上游有默认值。
+          const payload = isMm
+            ? { model: upstreamModel, input: { contents: [{ text: 'ping' }] } }
+            : { model: upstreamModel, input: 'ping' };
+          res = await this.attemptRoute(
+            probeRoute,
+            this.buildUrl(probeRoute, 'embedding', protocol),
+            'POST',
+            this.buildHeaders(probeRoute, 'embedding', protocol),
+            payload,
+          );
+          if (res.ok) {
+            // 两种协议响应结构不同：OpenAI 兼容返回 data[]；DashScope 多模态原生返回 output.embeddings[]
+            const hasVec = isMm
+              ? Array.isArray(res.json?.output?.embeddings) && res.json.output.embeddings.length > 0
+              : Array.isArray(res.json?.data) && res.json.data.length > 0;
+            if (!hasVec) {
+              res = {
+                ok: false,
+                status: res.status,
+                errMsg: isMm
+                  ? '上游响应缺少向量数据（output.embeddings 为空）'
+                  : '上游响应缺少向量数据（data 为空）',
+              };
+            }
+          }
+        } else if (kind === 'search') {
+          res = await this.searchUpstream(price, probeRoute, protocol, 'ping', 1);
+        } else {
+          const hdrs = this.buildHeaders(probeRoute, 'asr', protocol);
+          hdrs['X-DashScope-Async'] = 'enable';
+          res = await this.attemptRoute(
+            probeRoute,
+            this.buildUrl(probeRoute, 'asr', protocol),
+            'POST',
+            hdrs,
+            { model: upstreamModel, input: { file_urls: [fileUrl] }, parameters: {} },
+          );
+          if (res.ok && !(res.json?.output?.task_id || res.json?.task_id)) {
+            res = { ok: false, status: res.status, errMsg: '上游响应缺少任务 id（可能不是异步转写接口）' };
+          }
+        }
+      } catch (e: any) {
+        res = { ok: false, status: 0, errMsg: String(e?.message || e).slice(0, 200) };
+      }
+      const latency = Date.now() - t0;
+      if (res.ok) {
+        results.push({ ...base, ok: true, status: res.status || 200, latency_ms: latency });
+      } else {
+        const cls =
+          (res.status || 0) >= 200 && res.status < 300 && res.errMsg
+            ? { code: 'UPSTREAM_BAD_RESPONSE', message: res.errMsg }
+            : this.classifyFailure(res, kindLabel);
+        results.push({
+          ...base, ok: false, status: res.status || 0, latency_ms: latency,
+          code: cls.code, message: cls.message.slice(0, 300),
+        });
+      }
+    }
+    const okRoutes = results.filter((r) => r.ok);
+    const firstFail = results.find((r) => !r.ok);
+    const anySupported = results.some((r) => r.supported !== false);
+    return {
+      model,
+      kind,
+      enabled: !!price.enabled,
+      ok: okRoutes.length > 0,
+      tested_at: new Date().toISOString(),
+      latency_ms: okRoutes.length ? Math.min(...okRoutes.map((r) => r.latency_ms)) : null,
+      routes: results,
+      message: okRoutes.length
+        ? `正常：${okRoutes.length}/${results.length} 条接口可用`
+        : anySupported
+          ? '全部接口通信失败'
+          : '未执行检测（缺少必要参数）',
+      error: okRoutes.length ? '' : (firstFail?.message || ''),
+      billed_to_customer: false,
+      note:
+        kind === 'search'
+          ? '检测会发送 1 次真实搜索请求（产生 1 次上游成本），不计入任何客户用量'
+          : kind === 'asr'
+            ? '检测会提交 1 次真实转写任务，不计入任何客户用量'
+            : '检测只发送最小探针请求，不计入任何客户用量',
     };
   }
 }

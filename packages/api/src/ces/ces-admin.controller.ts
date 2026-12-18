@@ -83,4 +83,11 @@ export class CesAdminController {
   async deletePrice(@Query('model') model?: string) {
     return this.ces.deletePrice(String(model || '').trim());
   }
+
+  // 通信检测（2026-12-18）：对指定模型的主/备用接口发最小探针请求，返回逐条路由是否正常 + 耗时
+  @Post('probe')
+  @Header('Cache-Control', 'no-store')
+  async probe(@Body() body: any) {
+    return this.cesAi.probeModel(body?.model, { file_url: body?.file_url });
+  }
 }

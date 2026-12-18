@@ -3,6 +3,7 @@ import { CesController } from './ces.controller';
 import { CesAdminController } from './ces-admin.controller';
 import { CesService } from './ces.service';
 import { CesAiService } from './ces-ai.service';
+import { CesUsageQueueService } from './ces-usage-queue.service';
 
 /**
  * CES 业务中台（SkillDepot 插件商品 ces-business-hub）平台侧模块。
@@ -15,7 +16,7 @@ import { CesAiService } from './ces-ai.service';
  */
 @Module({
   controllers: [CesController, CesAdminController],
-  providers: [CesService, CesAiService],
+  providers: [CesService, CesAiService, CesUsageQueueService],
   exports: [CesService],
 })
 export class CesModule {}

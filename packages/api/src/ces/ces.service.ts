@@ -14,6 +14,7 @@ import { createHash, randomUUID } from 'crypto';
 import { decryptSecret, encryptSecret, maskKey } from './ces-ai-crypto';
 import { resolvePluginSubscription } from '../plugins/plugin-entitlement-resolve';
 import { isTeamTier } from '../plugins/plugin-auth.util';
+import { CesUsageQueueService } from './ces-usage-queue.service';
 
 /** 设备令牌绝对有效期（与 plugins-auth.service.ts 的 TOKEN_MAX_AGE_MS 保持一致：90 天） */
 const TOKEN_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
@@ -73,7 +74,7 @@ export type DeviceAuthResult = {
   extra?: Record<string, any>;
 };
 
-export type ModelKind = 'chat' | 'embedding' | 'search';
+export type ModelKind = 'chat' | 'embedding' | 'search' | 'asr';
 export type SearchProtocol = 'bocha' | 'tavily' | 'serper' | 'brave' | 'exa';
 
 export type RouteView = {
@@ -98,6 +99,7 @@ export type PriceRow = {
   upstream_model: string | null;
   input_price_per_1m: number;
   output_price_per_1m: number;
+  price_in_image_per_1m: number;
   price_per_call: number;
   is_default: boolean;
   enabled: boolean;
@@ -123,6 +125,11 @@ const MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}$/;
 const UPSTREAM_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9_.:/@-]{0,127}$/;
 const PROVIDER_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const SEARCH_PROTOCOLS = new Set(['bocha', 'tavily', 'serper', 'brave', 'exa']);
+/** 多模态融合向量（DashScope 原生 multimodal-embedding） */
+const MULTIMODAL_PROTOCOL = 'dashscope_multimodal';
+/** 语音转文字（DashScope 异步录音文件识别） */
+const ASR_PROTOCOL = 'dashscope_asr_async';
+const ALL_PROTOCOLS = new Set(['openai', MULTIMODAL_PROTOCOL, ASR_PROTOCOL, ...SEARCH_PROTOCOLS]);
 const AUTH_TYPES = new Set(['bearer', 'x-api-key', 'body', 'none']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_LEGACY_BASE: Record<string, string> = {
@@ -142,7 +149,10 @@ const DEFAULT_LEGACY_BASE: Record<string, string> = {
 export class CesService {
   private readonly logger = new Logger('CesService');
 
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly usageQueue: CesUsageQueueService,
+  ) {}
 
   // ───────────────────────── 设备鉴权 ─────────────────────────
 
@@ -264,6 +274,7 @@ export class CesService {
       upstream_model: r.upstream_model ?? null,
       input_price_per_1m: num(r.input_price_per_1m),
       output_price_per_1m: num(r.output_price_per_1m),
+      price_in_image_per_1m: num(r.price_in_image_per_1m),
       price_per_call: num(r.price_per_call),
       is_default: !!r.is_default,
       enabled: !!r.enabled,
@@ -296,7 +307,7 @@ export class CesService {
   async listPrices(onlyEnabled = false, withRoutes = true): Promise<PriceRow[]> {
     const rows: any[] = await this.dataSource.query(
       `SELECT model, kind, provider, protocol, upstream_model,
-              input_price_per_1m, output_price_per_1m, price_per_call, is_default,
+              input_price_per_1m, output_price_per_1m, price_in_image_per_1m, price_per_call, is_default,
               enabled, created_at, updated_at
          FROM ces_ai_prices
         ${onlyEnabled ? 'WHERE enabled = true' : ''}
@@ -310,7 +321,7 @@ export class CesService {
   async getPrice(model: string, withRoutes = true): Promise<PriceRow | null> {
     const rows: any[] = await this.dataSource.query(
       `SELECT model, kind, provider, protocol, upstream_model,
-              input_price_per_1m, output_price_per_1m, price_per_call, is_default,
+              input_price_per_1m, output_price_per_1m, price_in_image_per_1m, price_per_call, is_default,
               enabled, created_at, updated_at
          FROM ces_ai_prices WHERE model = $1 LIMIT 1`,
       [String(model || '')],
@@ -361,8 +372,8 @@ export class CesService {
     }
     if (!partial || has('kind')) {
       const kind = String(body?.kind ?? '').trim();
-      if (kind !== 'chat' && kind !== 'embedding' && kind !== 'search') {
-        throw new BadRequestException({ code: 'INVALID_KIND', message: '类型只能是 chat / embedding / search' });
+      if (kind !== 'chat' && kind !== 'embedding' && kind !== 'search' && kind !== 'asr') {
+        throw new BadRequestException({ code: 'INVALID_KIND', message: '类型只能是 chat / embedding / search / asr' });
       }
       out.kind = kind as ModelKind;
     }
@@ -376,8 +387,11 @@ export class CesService {
     }
     if (has('protocol')) {
       const protocol = String(body?.protocol ?? '').trim().toLowerCase();
-      if (protocol && protocol !== 'openai' && !SEARCH_PROTOCOLS.has(protocol)) {
-        throw new BadRequestException({ code: 'INVALID_PROTOCOL', message: '协议只支持 openai（对话/向量）或 bocha/tavily/serper/brave/exa（搜索）' });
+      if (protocol && !ALL_PROTOCOLS.has(protocol)) {
+        throw new BadRequestException({
+          code: 'INVALID_PROTOCOL',
+          message: '协议只支持 openai / dashscope_multimodal / dashscope_asr_async（对话/向量/语音转文字）或 bocha/tavily/serper/brave/exa（搜索）',
+        });
       }
       out.protocol = protocol || 'openai';
     }
@@ -393,7 +407,7 @@ export class CesService {
         out.upstream_model = s;
       }
     }
-    for (const k of ['input_price_per_1m', 'output_price_per_1m', 'price_per_call'] as const) {
+    for (const k of ['input_price_per_1m', 'output_price_per_1m', 'price_in_image_per_1m', 'price_per_call'] as const) {
       if (!partial || has(k)) {
         const raw = body?.[k];
         const n = raw === '' || raw === null || raw === undefined ? 0 : Number(raw);
@@ -409,8 +423,18 @@ export class CesService {
   }
 
   private normalizeProtocol(kind: ModelKind, protocolRaw: unknown): string {
-    if (kind === 'chat' || kind === 'embedding') return 'openai';
-    const p = String(protocolRaw || '').trim().toLowerCase() || 'bocha';
+    const raw = String(protocolRaw || '').trim().toLowerCase();
+    if (kind === 'chat') return 'openai';
+    if (kind === 'embedding') {
+      if (!raw || raw === 'openai') return 'openai';
+      if (raw === MULTIMODAL_PROTOCOL) return MULTIMODAL_PROTOCOL;
+      throw new BadRequestException({
+        code: 'INVALID_PROTOCOL',
+        message: '向量模型协议只支持 openai（普通向量）或 dashscope_multimodal（多模态融合向量）',
+      });
+    }
+    if (kind === 'asr') return ASR_PROTOCOL;
+    const p = raw || 'bocha';
     if (!SEARCH_PROTOCOLS.has(p)) {
       throw new BadRequestException({ code: 'INVALID_PROTOCOL', message: '搜索模型协议只支持 bocha / tavily / serper / brave / exa' });
     }
@@ -561,11 +585,17 @@ export class CesService {
     if (kind === 'search') {
       v.input_price_per_1m = 0;
       v.output_price_per_1m = 0;
+      v.price_in_image_per_1m = 0;
     } else if (kind === 'embedding') {
       v.output_price_per_1m = 0;
       v.price_per_call = 0;
+      if (v.protocol !== MULTIMODAL_PROTOCOL) v.price_in_image_per_1m = 0;
+    } else if (kind === 'asr') {
+      v.price_per_call = 0;
+      v.price_in_image_per_1m = 0;
     } else {
       v.price_per_call = 0;
+      v.price_in_image_per_1m = 0;
     }
     const exist: any[] = await this.dataSource.query(
       `SELECT 1 FROM ces_ai_prices WHERE model = $1 LIMIT 1`,
@@ -589,12 +619,12 @@ export class CesService {
     await this.dataSource.query(
       `INSERT INTO ces_ai_prices
          (model, kind, provider, protocol, upstream_model, input_price_per_1m, output_price_per_1m,
-          price_per_call, is_default, enabled)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+          price_per_call, is_default, enabled, price_in_image_per_1m)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [
         v.model, kind, v.provider, v.protocol, v.upstream_model ?? null,
         v.input_price_per_1m ?? 0, v.output_price_per_1m ?? 0, v.price_per_call ?? 0,
-        makeDefault, v.enabled === undefined ? true : v.enabled,
+        makeDefault, v.enabled === undefined ? true : v.enabled, v.price_in_image_per_1m ?? 0,
       ],
     );
     await this.saveRoutes(v.model, kind, v.protocol, routesInput);
@@ -610,22 +640,32 @@ export class CesService {
     if (Object.prototype.hasOwnProperty.call(v, 'protocol') || Object.prototype.hasOwnProperty.call(v, 'kind')) {
       v.protocol = this.normalizeProtocol(kind, v.protocol ?? (kind === old.kind ? old.protocol : undefined));
     }
-    // 价格字段按类型归零，避免切换类型残留错价
+    // 价格字段按类型归零，避免切换类型残留错价。
+    // ⚠️ 必须「无条件写 0」而不是仅在请求体带了该字段时归零：否则只改 kind/protocol 且不传
+    //    price_in_image_per_1m 时旧图片单价留在库里，日后切回多模态会复活旧价参与计费。
+    const effProtocol = String(v.protocol ?? (kind === old.kind ? old.protocol : '') ?? '').toLowerCase();
     if (kind === 'search') {
       if (v.input_price_per_1m !== undefined) v.input_price_per_1m = 0;
       if (v.output_price_per_1m !== undefined) v.output_price_per_1m = 0;
+      v.price_in_image_per_1m = 0;
     } else if (kind === 'embedding') {
       if (v.output_price_per_1m !== undefined) v.output_price_per_1m = 0;
-      if (v.price_per_call !== undefined) v.price_per_call = 0;
+      v.price_per_call = 0;
+      // 只有多模态融合向量才允许图片单价；切回普通向量时无条件清掉图片价
+      if (effProtocol !== MULTIMODAL_PROTOCOL) v.price_in_image_per_1m = 0;
+    } else if (kind === 'asr') {
+      v.price_per_call = 0;
+      v.price_in_image_per_1m = 0;
     } else {
-      if (v.price_per_call !== undefined) v.price_per_call = 0;
+      v.price_per_call = 0;
+      v.price_in_image_per_1m = 0;
     }
     const sets: string[] = [];
     const vals: any[] = [];
     let idx = 1;
     for (const k of [
       'kind', 'provider', 'protocol', 'upstream_model', 'input_price_per_1m',
-      'output_price_per_1m', 'price_per_call', 'is_default', 'enabled',
+      'output_price_per_1m', 'price_in_image_per_1m', 'price_per_call', 'is_default', 'enabled',
     ]) {
       if (Object.prototype.hasOwnProperty.call(v, k)) {
         sets.push(`${k} = $${idx++}`);
@@ -694,17 +734,19 @@ export class CesService {
     month_tokens: number;
     month_prompt_tokens: number;
     month_completion_tokens: number;
+    month_image_tokens: number;
     month_calls: number;
     month_cost_cny: number;
     today_tokens: number;
     today_cost_cny: number;
-    by_model: Array<{ model: string; kind: string; tokens: number; cost_cny: number }>;
+    by_model: Array<{ model: string; kind: string; calls: number; tokens: number; image_tokens: number; cost_cny: number }>;
   }> {
     const rows: any[] = await this.dataSource.query(
       `SELECT
          COALESCE(SUM(total_tokens) FILTER (WHERE created_at >= ${MONTH_START}), 0)::bigint AS month_tokens,
          COALESCE(SUM(prompt_tokens) FILTER (WHERE created_at >= ${MONTH_START}), 0)::bigint AS month_prompt_tokens,
          COALESCE(SUM(completion_tokens) FILTER (WHERE created_at >= ${MONTH_START}), 0)::bigint AS month_completion_tokens,
+         COALESCE(SUM(image_tokens) FILTER (WHERE created_at >= ${MONTH_START}), 0)::bigint AS month_image_tokens,
          COUNT(*) FILTER (WHERE created_at >= ${MONTH_START})::int AS month_calls,
          COALESCE(SUM(cost_cny) FILTER (WHERE created_at >= ${MONTH_START}), 0) AS month_cost_cny,
          COALESCE(SUM(total_tokens) FILTER (WHERE created_at >= ${DAY_START}), 0)::bigint AS today_tokens,
@@ -716,7 +758,9 @@ export class CesService {
     const r = rows[0] || {};
     const byModel: any[] = await this.dataSource.query(
       `SELECT model, kind,
+              COUNT(*)::int AS calls,
               COALESCE(SUM(total_tokens), 0)::bigint AS tokens,
+              COALESCE(SUM(image_tokens), 0)::bigint AS image_tokens,
               COALESCE(SUM(cost_cny), 0) AS cost_cny
          FROM ces_ai_usage
         WHERE user_id = $1 AND status = 'ok' AND created_at >= ${MONTH_START}
@@ -728,6 +772,7 @@ export class CesService {
       month_tokens: num(r.month_tokens),
       month_prompt_tokens: num(r.month_prompt_tokens),
       month_completion_tokens: num(r.month_completion_tokens),
+      month_image_tokens: num(r.month_image_tokens),
       month_calls: num(r.month_calls),
       month_cost_cny: round4(num(r.month_cost_cny)),
       today_tokens: num(r.today_tokens),
@@ -735,7 +780,9 @@ export class CesService {
       by_model: byModel.map((m) => ({
         model: m.model,
         kind: m.kind,
+        calls: num(m.calls),
         tokens: num(m.tokens),
+        image_tokens: num(m.image_tokens),
         cost_cny: round4(num(m.cost_cny)),
       })),
     };
@@ -751,6 +798,7 @@ export class CesService {
       enabled: !!p.enabled,
       input_price_per_1m: p.input_price_per_1m,
       output_price_per_1m: p.output_price_per_1m,
+      price_in_image_per_1m: p.price_in_image_per_1m,
       price_per_call: p.price_per_call,
     }));
     const pickDefault = (kind: ModelKind) =>
@@ -762,6 +810,7 @@ export class CesService {
       default_chat_model: pickDefault('chat'),
       default_embedding_model: pickDefault('embedding'),
       default_search_model: pickDefault('search'),
+      default_asr_model: pickDefault('asr'),
       default_model: pickDefault('chat'),
     };
   }
@@ -800,6 +849,7 @@ export class CesService {
         month_tokens: ai.month_tokens,
         month_prompt_tokens: ai.month_prompt_tokens,
         month_completion_tokens: ai.month_completion_tokens,
+        month_image_tokens: ai.month_image_tokens,
         month_calls: ai.month_calls,
         month_cost_cny: ai.month_cost_cny,
         today_tokens: ai.today_tokens,
@@ -834,10 +884,11 @@ export class CesService {
            COALESCE(SUM(prompt_tokens) FILTER (WHERE status = 'ok' AND created_at >= ${MONTH_START}), 0)::bigint AS month_prompt_tokens,
            COALESCE(SUM(completion_tokens) FILTER (WHERE status = 'ok' AND created_at >= ${MONTH_START}), 0)::bigint AS month_completion_tokens,
            COALESCE(SUM(total_tokens) FILTER (WHERE status = 'ok' AND created_at >= ${MONTH_START}), 0)::bigint AS month_tokens,
+           COALESCE(SUM(image_tokens) FILTER (WHERE status = 'ok' AND created_at >= ${MONTH_START}), 0)::bigint AS month_image_tokens,
            COALESCE(SUM(cost_cny) FILTER (WHERE status = 'ok' AND created_at >= ${MONTH_START}), 0) AS month_cost_cny,
            COALESCE(SUM(total_tokens) FILTER (WHERE status = 'ok' AND created_at >= ${DAY_START}), 0)::bigint AS today_tokens,
            COALESCE(SUM(cost_cny) FILTER (WHERE status = 'ok' AND created_at >= ${DAY_START}), 0) AS today_cost_cny,
-           MAX(created_at) AS last_call_at
+           MAX(created_at) FILTER (WHERE status = 'ok') AS last_call_at
          FROM ces_ai_usage
         GROUP BY user_id
        ),
@@ -855,6 +906,7 @@ export class CesService {
                 COALESCE(a.month_prompt_tokens, 0)::bigint AS month_prompt_tokens,
                 COALESCE(a.month_completion_tokens, 0)::bigint AS month_completion_tokens,
                 COALESCE(a.month_tokens, 0)::bigint AS month_tokens,
+                COALESCE(a.month_image_tokens, 0)::bigint AS month_image_tokens,
                 COALESCE(a.month_cost_cny, 0) AS month_cost_cny,
                 COALESCE(a.today_tokens, 0)::bigint AS today_tokens,
                 COALESCE(a.today_cost_cny, 0) AS today_cost_cny,
@@ -882,6 +934,7 @@ export class CesService {
       month_prompt_tokens: num(r.month_prompt_tokens),
       month_completion_tokens: num(r.month_completion_tokens),
       month_tokens: num(r.month_tokens),
+      month_image_tokens: num(r.month_image_tokens),
       month_cost_cny: round4(num(r.month_cost_cny)),
       today_tokens: num(r.today_tokens),
       today_cost_cny: round4(num(r.today_cost_cny)),
@@ -892,6 +945,7 @@ export class CesService {
       `SELECT
          COUNT(DISTINCT user_id)::int AS customers,
          COALESCE(SUM(total_tokens) FILTER (WHERE created_at >= ${MONTH_START}), 0)::bigint AS month_tokens,
+         COALESCE(SUM(image_tokens) FILTER (WHERE created_at >= ${MONTH_START}), 0)::bigint AS month_image_tokens,
          COALESCE(SUM(cost_cny) FILTER (WHERE created_at >= ${MONTH_START}), 0) AS month_cost_cny,
          COUNT(*) FILTER (WHERE created_at >= ${MONTH_START})::int AS month_calls,
          COALESCE(SUM(total_tokens) FILTER (WHERE created_at >= ${DAY_START}), 0)::bigint AS today_tokens,
@@ -908,6 +962,7 @@ export class CesService {
       summary: {
         customers: num(s.customers),
         month_tokens: num(s.month_tokens),
+        month_image_tokens: num(s.month_image_tokens),
         month_cost_cny: round4(num(s.month_cost_cny)),
         month_calls: num(s.month_calls),
         today_tokens: num(s.today_tokens),
@@ -951,6 +1006,7 @@ export class CesService {
               COALESCE(SUM(prompt_tokens), 0)::bigint AS prompt_tokens,
               COALESCE(SUM(completion_tokens), 0)::bigint AS completion_tokens,
               COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
+              COALESCE(SUM(image_tokens), 0)::bigint AS image_tokens,
               COALESCE(SUM(cost_cny), 0) AS cost_cny
          FROM ces_ai_usage
         WHERE ${cond}
@@ -964,6 +1020,7 @@ export class CesService {
               COALESCE(SUM(prompt_tokens), 0)::bigint AS prompt_tokens,
               COALESCE(SUM(completion_tokens), 0)::bigint AS completion_tokens,
               COALESCE(SUM(total_tokens), 0)::bigint AS total_tokens,
+              COALESCE(SUM(image_tokens), 0)::bigint AS image_tokens,
               COALESCE(SUM(cost_cny), 0) AS cost_cny
          FROM ces_ai_usage
         WHERE ${cond}
@@ -981,10 +1038,11 @@ export class CesService {
         acc.prompt_tokens += num(r.prompt_tokens);
         acc.completion_tokens += num(r.completion_tokens);
         acc.total_tokens += num(r.total_tokens);
+        acc.image_tokens += num(r.image_tokens);
         acc.cost_cny += num(r.cost_cny);
         return acc;
       },
-      { calls: 0, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, cost_cny: 0 },
+      { calls: 0, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, image_tokens: 0, cost_cny: 0 },
     );
     return {
       user: users[0]
@@ -997,6 +1055,7 @@ export class CesService {
         prompt_tokens: tot.prompt_tokens,
         completion_tokens: tot.completion_tokens,
         total_tokens: tot.total_tokens,
+        image_tokens: tot.image_tokens,
         cost_cny: round4(tot.cost_cny),
       },
       by_model: byModel.map((r) => ({
@@ -1006,6 +1065,7 @@ export class CesService {
         prompt_tokens: num(r.prompt_tokens),
         completion_tokens: num(r.completion_tokens),
         total_tokens: num(r.total_tokens),
+        image_tokens: num(r.image_tokens),
         cost_cny: round4(num(r.cost_cny)),
       })),
       by_day: byDay.map((r) => ({
@@ -1016,6 +1076,7 @@ export class CesService {
         prompt_tokens: num(r.prompt_tokens),
         completion_tokens: num(r.completion_tokens),
         total_tokens: num(r.total_tokens),
+        image_tokens: num(r.image_tokens),
         cost_cny: round4(num(r.cost_cny)),
       })),
     };
@@ -1026,7 +1087,7 @@ export class CesService {
   async recordUsage(entry: {
     userId: string;
     deviceId: string;
-    kind: 'chat' | 'embedding' | 'search';
+    kind: 'chat' | 'embedding' | 'search' | 'asr';
     model: string;
     promptTokens: number;
     cacheHitTokens: number;
@@ -1034,6 +1095,9 @@ export class CesService {
     totalTokens: number;
     inputPrice: number;
     outputPrice: number;
+    /** 多模态向量：图片输入 token 与单价（文本输入仍走 promptTokens / inputPrice） */
+    imageTokens?: number;
+    imagePrice?: number;
     billingUnit?: 'token' | 'call';
     calls?: number;
     callPrice?: number;
@@ -1046,47 +1110,42 @@ export class CesService {
       entry.billingUnit || (entry.kind === 'search' ? 'call' : 'token');
     const calls = Math.max(1, Math.floor(entry.calls || 1));
     const callPrice = Math.max(0, Number(entry.callPrice || 0));
+    const imageTokens = Math.max(0, Math.floor(entry.imageTokens || 0));
+    const imagePrice = Math.max(0, Number(entry.imagePrice || 0));
     const cost =
       entry.status === 'ok'
         ? billingUnit === 'call'
           ? round4(calls * callPrice)
           : round4(
               (entry.promptTokens / 1e6) * entry.inputPrice +
+                (imageTokens / 1e6) * imagePrice +
                 (entry.completionTokens / 1e6) * entry.outputPrice,
             )
         : 0;
-    try {
-      await this.dataSource.query(
-        `INSERT INTO ces_ai_usage
-           (user_id, device_id, kind, model, prompt_tokens, cache_hit_tokens, completion_tokens,
-            total_tokens, input_price_snapshot, output_price_snapshot, cost_cny, status, error_code,
-            request_id, billing_unit, calls, call_price_snapshot, route_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
-        [
-          entry.userId,
-          entry.deviceId,
-          entry.kind,
-          entry.model,
-          Math.max(0, Math.floor(entry.promptTokens || 0)),
-          Math.max(0, Math.floor(entry.cacheHitTokens || 0)),
-          Math.max(0, Math.floor(entry.completionTokens || 0)),
-          Math.max(0, Math.floor(entry.totalTokens || 0)),
-          entry.inputPrice,
-          entry.outputPrice,
-          cost,
-          entry.status,
-          entry.errorCode || null,
-          entry.requestId || randomUUID(),
-          billingUnit,
-          calls,
-          callPrice,
-          entry.routeId ?? null,
-        ],
-      );
-    } catch (e: any) {
-      // 记账失败不阻断已成功的上游响应，但留日志便于对账
-      this.logger.error(`ces_ai_usage insert failed: ${e?.message || e}`);
-    }
+    // 经持久队列（Bull + Redis）落库：DB 抖动自动重试、Redis 不可用降级同步直写（带重试）。
+    // record() 永不抛出 —— 记账失败不能把已成功的上游响应变成 5xx；最终失败会打含 request_id/cost 的 error 日志。
+    await this.usageQueue.record({
+      userId: entry.userId,
+      deviceId: entry.deviceId,
+      kind: entry.kind,
+      model: entry.model,
+      promptTokens: entry.promptTokens,
+      cacheHitTokens: entry.cacheHitTokens,
+      completionTokens: entry.completionTokens,
+      totalTokens: entry.totalTokens,
+      inputPrice: entry.inputPrice,
+      outputPrice: entry.outputPrice,
+      costCny: cost,
+      status: entry.status,
+      errorCode: entry.errorCode || null,
+      requestId: entry.requestId || randomUUID(),
+      billingUnit,
+      calls,
+      callPrice,
+      routeId: entry.routeId ?? null,
+      imageTokens,
+      imagePrice,
+    });
     return cost;
   }
 }

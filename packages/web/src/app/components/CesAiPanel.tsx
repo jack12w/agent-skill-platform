@@ -20,6 +20,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 type Summary = {
   customers: number;
   month_tokens: number;
+  month_image_tokens?: number;
   month_cost_cny: number;
   month_calls: number;
   today_tokens: number;
@@ -36,6 +37,7 @@ type CustomerRow = {
   month_calls: number;
   month_prompt_tokens: number;
   month_completion_tokens: number;
+  month_image_tokens?: number;
   month_tokens: number;
   month_cost_cny: number;
   today_tokens: number;
@@ -43,7 +45,7 @@ type CustomerRow = {
   last_call_at: string | null;
 };
 
-type ModelKind = 'chat' | 'embedding' | 'search';
+type ModelKind = 'chat' | 'embedding' | 'search' | 'asr';
 
 type RouteRow = {
   id?: number;
@@ -66,6 +68,7 @@ type PriceRow = {
   upstream_model: string | null;
   input_price_per_1m: number;
   output_price_per_1m: number;
+  price_in_image_per_1m?: number;
   price_per_call: number;
   is_default: boolean;
   enabled: boolean;
@@ -73,10 +76,34 @@ type PriceRow = {
   updated_at?: string;
 };
 
+type ProbeRouteResult = {
+  priority: number;
+  endpoint_url: string;
+  ok: boolean;
+  supported?: boolean;
+  status?: number;
+  latency_ms?: number;
+  code?: string;
+  message?: string;
+};
+type ProbeResult = {
+  model: string;
+  kind?: string;
+  ok?: boolean;
+  pending?: boolean;
+  latency_ms?: number | null;
+  routes?: ProbeRouteResult[];
+  message?: string;
+  error?: string;
+  note?: string;
+  tested_at?: string;
+};
+
 type RouteForm = {
   id?: number;
   priority: string;
   endpoint_url: string;
+  read_endpoint_url?: string;
   upstream_model: string;
   api_key: string;
   auth_type: string;
@@ -88,9 +115,9 @@ type UsageDetail = {
   user: { user_id: string; email: string | null; name: string | null };
   from: string;
   to: string;
-  totals: { calls: number; prompt_tokens: number; completion_tokens: number; total_tokens: number; cost_cny: number };
-  by_model: Array<{ model: string; kind: string; calls: number; prompt_tokens: number; completion_tokens: number; total_tokens: number; cost_cny: number }>;
-  by_day: Array<{ day: string; model: string; kind: string; calls: number; prompt_tokens: number; completion_tokens: number; total_tokens: number; cost_cny: number }>;
+  totals: { calls: number; prompt_tokens: number; completion_tokens: number; total_tokens: number; image_tokens?: number; cost_cny: number };
+  by_model: Array<{ model: string; kind: string; calls: number; prompt_tokens: number; completion_tokens: number; total_tokens: number; image_tokens?: number; cost_cny: number }>;
+  by_day: Array<{ day: string; model: string; kind: string; calls: number; prompt_tokens: number; completion_tokens: number; total_tokens: number; image_tokens?: number; cost_cny: number }>;
 };
 
 type PriceForm = {
@@ -100,6 +127,7 @@ type PriceForm = {
   protocol: string;
   input_price_per_1m: string;
   output_price_per_1m: string;
+  price_in_image_per_1m: string;
   price_per_call: string;
   is_default: boolean;
   enabled: boolean;
@@ -113,11 +141,18 @@ const SEARCH_PROTOCOLS = [
   { id: 'brave', label: 'Brave Search' },
   { id: 'exa', label: 'Exa' },
 ];
+const EMBEDDING_PROTOCOLS = [
+  { id: 'openai', label: 'OpenAI 兼容（普通文本向量）' },
+  { id: 'dashscope_multimodal', label: 'DashScope 多模态融合向量（文本 + 图片）' },
+];
+const ASR_PROTOCOL = 'dashscope_asr_async';
+const MULTIMODAL_PROTOCOL = 'dashscope_multimodal';
 
 function kindLabel(kind: string): string {
   if (kind === 'chat') return '文本对话';
   if (kind === 'embedding') return '向量';
   if (kind === 'search') return '搜索';
+  if (kind === 'asr') return '语音转文字';
   return kind || '—';
 }
 
@@ -132,6 +167,7 @@ function emptyRoute(kind: ModelKind, protocol: string, priority: number): RouteF
   return {
     priority: String(priority),
     endpoint_url: '',
+    read_endpoint_url: '',
     upstream_model: '',
     api_key: '',
     auth_type: defaultAuth(protocol, kind),
@@ -167,11 +203,31 @@ const EMPTY_FORM: PriceForm = {
   protocol: 'openai',
   input_price_per_1m: '0',
   output_price_per_1m: '0',
+  price_in_image_per_1m: '0',
   price_per_call: '0',
   is_default: false,
   enabled: true,
   routes: [emptyRoute('chat', 'openai', 0)],
 };
+
+/** 新类型/协议下的默认协议 */
+function defaultProtocolFor(kind: ModelKind): string {
+  if (kind === 'search') return 'bocha';
+  if (kind === 'asr') return ASR_PROTOCOL;
+  return 'openai';
+}
+
+/** 通信检测悬浮说明：列出每条路由结果与检测时间 */
+function probeTitle(pr: ProbeResult): string {
+  const lines: string[] = [];
+  if (pr.note) lines.push(pr.note);
+  for (const r of pr.routes || []) {
+    const label = r.priority === 0 ? '主接口' : `备用接口 ${r.priority}`;
+    lines.push(`${label}：${r.ok ? `正常 ${Math.round(r.latency_ms || 0)}ms` : (r.message || '失败')}`);
+  }
+  if (pr.tested_at) lines.push(`检测时间：${new Date(pr.tested_at).toLocaleString()}`);
+  return lines.join('\n');
+}
 
 export default function CesAiPanel() {
   const [tab, setTab] = useState<'usage' | 'prices'>('usage');
@@ -204,6 +260,8 @@ export default function CesAiPanel() {
   const [form, setForm] = useState<PriceForm | null>(null);
   const [formErr, setFormErr] = useState('');
   const [saving, setSaving] = useState(false);
+  // 通信检测结果（key = model）：每次点击异步更新，不影响列表其它操作
+  const [probeMap, setProbeMap] = useState<Record<string, ProbeResult>>({});
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -304,13 +362,25 @@ export default function CesAiPanel() {
     setFormErr('');
     setSaving(true);
     try {
+      const protocol =
+        form.kind === 'search'
+          ? form.protocol
+          : form.kind === 'embedding'
+            ? form.protocol
+            : form.kind === 'asr'
+              ? ASR_PROTOCOL
+              : 'openai';
       const payload: any = {
         model: form.model.trim(),
         kind: form.kind,
-        protocol: form.kind === 'search' ? form.protocol : 'openai',
+        protocol,
         provider: 'custom',
         input_price_per_1m: form.kind === 'search' ? 0 : Number(form.input_price_per_1m),
-        output_price_per_1m: form.kind === 'chat' ? Number(form.output_price_per_1m) : 0,
+        output_price_per_1m: form.kind === 'chat' || form.kind === 'asr' ? Number(form.output_price_per_1m) : 0,
+        price_in_image_per_1m:
+          form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL
+            ? Number(form.price_in_image_per_1m)
+            : 0,
         price_per_call: form.kind === 'search' ? Number(form.price_per_call) : 0,
         is_default: form.is_default,
         enabled: form.enabled,
@@ -318,6 +388,7 @@ export default function CesAiPanel() {
           ...(r.id ? { id: r.id } : {}),
           priority: Number(r.priority === '' ? i : r.priority),
           endpoint_url: r.endpoint_url.trim(),
+          ...(form.kind === 'asr' ? { read_endpoint_url: (r.read_endpoint_url || '').trim() || null } : {}),
           upstream_model: r.upstream_model.trim() || null,
           auth_type: r.auth_type || defaultAuth(form.protocol, form.kind),
           timeout_sec: Number(r.timeout_sec || 60),
@@ -333,6 +404,7 @@ export default function CesAiPanel() {
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d?.message || d?.code || `保存失败（${r.status}）`);
       setForm(null);
+      setProbeMap((prev) => { const n = { ...prev }; delete n[payload.model]; return n; });
       setPriceNotice(form.isNew ? `已添加模型 ${payload.model}` : `已保存模型 ${payload.model}`);
       loadPrices();
       loadOverview();
@@ -375,10 +447,51 @@ export default function CesAiPanel() {
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d?.message || `操作失败（${r.status}）`);
+      setProbeMap((prev) => { const n = { ...prev }; delete n[p.model]; return n; });
       loadPrices();
       loadOverview();
     } catch (e: any) {
       setPricesErr(e?.message || '操作失败');
+    }
+  };
+
+  // 通信检测：调平台管理接口 POST /api/admin/ces/ai/probe，逐条探测主/备用接口
+  const probePrice = async (p: PriceRow) => {
+    const token = getToken();
+    if (!token) return;
+    let fileUrl: string | undefined;
+    if (p.kind === 'asr') {
+      const v = window.prompt(
+        '语音转文字检测需要一段公网可访问的音频地址（http/https）。\n会提交 1 次真实转写任务（只做连通性检测，不计客户用量）：',
+      );
+      if (!v || !v.trim()) return;
+      fileUrl = v.trim();
+    }
+    setProbeMap((prev) => ({ ...prev, [p.model]: { model: p.model, kind: p.kind, pending: true } }));
+    try {
+      const payload: any = { model: p.model };
+      if (fileUrl) payload.file_url = fileUrl;
+      const r = await fetch('/api/admin/ces/ai/probe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) {
+        throw new Error(d?.error?.message || d?.message || `检测失败（${r.status}）`);
+      }
+      setProbeMap((prev) => ({ ...prev, [p.model]: { ...(d as ProbeResult), model: p.model, kind: p.kind } }));
+    } catch (e: any) {
+      setProbeMap((prev) => ({
+        ...prev,
+        [p.model]: {
+          model: p.model,
+          kind: p.kind,
+          ok: false,
+          error: String(e?.message || '检测失败').slice(0, 200),
+          tested_at: new Date().toISOString(),
+        },
+      }));
     }
   };
 
@@ -457,6 +570,7 @@ export default function CesAiPanel() {
                     <th className="px-4 py-3 text-right">本月调用</th>
                     <th className="px-4 py-3 text-right">本月输入 tokens</th>
                     <th className="px-4 py-3 text-right">本月输出 tokens</th>
+                    <th className="px-4 py-3 text-right">图片 tokens</th>
                     <th className="px-4 py-3 text-right">本月 tokens</th>
                     <th className="px-4 py-3 text-right">本月费用</th>
                     <th className="px-4 py-3 text-right">今日 tokens</th>
@@ -466,10 +580,10 @@ export default function CesAiPanel() {
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
                   {loading && (
-                    <tr><td colSpan={10} className="px-4 py-10 text-center text-neutral-400 text-xs">加载中…</td></tr>
+                    <tr><td colSpan={11} className="px-4 py-10 text-center text-neutral-400 text-xs">加载中…</td></tr>
                   )}
                   {!loading && customers.length === 0 && (
-                    <tr><td colSpan={10} className="px-4 py-10 text-center text-neutral-400 text-xs">暂无客户用量记录</td></tr>
+                    <tr><td colSpan={11} className="px-4 py-10 text-center text-neutral-400 text-xs">暂无客户用量记录</td></tr>
                   )}
                   {!loading && customers.map((c) => (
                     <tr key={c.user_id} className="hover:bg-neutral-50">
@@ -481,6 +595,7 @@ export default function CesAiPanel() {
                       <td className="px-4 py-3 text-right text-xs text-neutral-600">{fmtNum(c.month_calls)}</td>
                       <td className="px-4 py-3 text-right text-xs text-neutral-600">{fmtNum(c.month_prompt_tokens)}</td>
                       <td className="px-4 py-3 text-right text-xs text-neutral-600">{fmtNum(c.month_completion_tokens)}</td>
+                      <td className="px-4 py-3 text-right text-xs text-neutral-600">{fmtNum(c.month_image_tokens || 0)}</td>
                       <td className="px-4 py-3 text-right text-xs font-medium text-neutral-800">{fmtNum(c.month_tokens)}</td>
                       <td className="px-4 py-3 text-right text-xs font-semibold text-brand-700">{fmtCost(c.month_cost_cny)}</td>
                       <td className="px-4 py-3 text-right text-xs text-neutral-500">{fmtNum(c.today_tokens)}</td>
@@ -574,9 +689,12 @@ export default function CesAiPanel() {
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-neutral-800">
                         {p.kind === 'search' ? '—' : `¥${Number(p.input_price_per_1m).toFixed(2)}`}
+                        {p.kind === 'embedding' && p.protocol === MULTIMODAL_PROTOCOL && (
+                          <div className="text-[10px] text-neutral-400">图 ¥{Number(p.price_in_image_per_1m || 0).toFixed(2)}</div>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-neutral-800">
-                        {p.kind === 'chat' ? `¥${Number(p.output_price_per_1m).toFixed(2)}` : '—'}
+                        {p.kind === 'chat' || p.kind === 'asr' ? `¥${Number(p.output_price_per_1m).toFixed(2)}` : '—'}
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-neutral-800">
                         {p.kind === 'search' ? `¥${Number(p.price_per_call).toFixed(4)}` : '—'}
@@ -585,17 +703,39 @@ export default function CesAiPanel() {
                         <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${p.enabled ? 'bg-emerald-50 text-emerald-700' : 'bg-neutral-100 text-neutral-500'}`}>
                           {p.enabled ? '启用' : '停用'}
                         </span>
+                        {probeMap[p.model] && (
+                          probeMap[p.model].pending ? (
+                            <div className="mt-1 text-[11px] text-neutral-500">检测中…</div>
+                          ) : probeMap[p.model].ok ? (
+                            <div className="mt-1 text-[11px] text-emerald-600 font-medium whitespace-nowrap" title={probeTitle(probeMap[p.model])}>
+                              通信正常 · {probeMap[p.model].latency_ms ?? '—'}ms
+                            </div>
+                          ) : (
+                            <div className="mt-1 text-[11px] text-red-600 max-w-[170px] truncate" title={probeTitle(probeMap[p.model])}>
+                              通信异常：{probeMap[p.model].error || probeMap[p.model].message || '全部接口失败'}
+                            </div>
+                          )
+                        )}
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
+                        <button
+                          onClick={() => probePrice(p)}
+                          disabled={!!probeMap[p.model]?.pending}
+                          title="用最小探针请求检测该模型的主/备用接口是否连通（不计入客户用量）"
+                          className="text-xs font-medium text-emerald-600 hover:text-emerald-800 mr-3 disabled:opacity-50"
+                        >
+                          {probeMap[p.model]?.pending ? '检测中…' : '通信检测'}
+                        </button>
                         <button
                           onClick={() => {
                             setForm({
                               isNew: false,
                               model: p.model,
                               kind: p.kind,
-                              protocol: p.protocol || (p.kind === 'search' ? 'bocha' : 'openai'),
+                              protocol: p.protocol || defaultProtocolFor(p.kind),
                               input_price_per_1m: String(p.input_price_per_1m),
                               output_price_per_1m: String(p.output_price_per_1m),
+                              price_in_image_per_1m: String(p.price_in_image_per_1m || 0),
                               price_per_call: String(p.price_per_call || 0),
                               is_default: p.is_default,
                               enabled: p.enabled,
@@ -607,6 +747,7 @@ export default function CesAiPanel() {
                                 id: r.id,
                                 priority: String(r.priority ?? i),
                                 endpoint_url: r.endpoint_url || '',
+                                read_endpoint_url: r.read_endpoint_url || '',
                                 upstream_model: r.upstream_model || '',
                                 api_key: '',
                                 auth_type: r.auth_type || defaultAuth(p.protocol, p.kind),
@@ -676,8 +817,8 @@ export default function CesAiPanel() {
                     <div className="text-base font-bold">{fmtNum(detail.totals.total_tokens)}</div>
                   </div>
                   <div className="rounded-lg border border-neutral-200 px-3 py-2">
-                    <div className="text-[11px] text-neutral-500">输入 / 输出</div>
-                    <div className="text-sm font-semibold">{fmtNum(detail.totals.prompt_tokens)} / {fmtNum(detail.totals.completion_tokens)}</div>
+                    <div className="text-[11px] text-neutral-500">输入 / 输出 / 图片</div>
+                    <div className="text-sm font-semibold">{fmtNum(detail.totals.prompt_tokens)} / {fmtNum(detail.totals.completion_tokens)} / {fmtNum(detail.totals.image_tokens || 0)}</div>
                   </div>
                   <div className="rounded-lg border border-neutral-200 px-3 py-2">
                     <div className="text-[11px] text-neutral-500">区间费用</div>
@@ -695,12 +836,13 @@ export default function CesAiPanel() {
                         <th className="px-3 py-2 text-right">调用</th>
                         <th className="px-3 py-2 text-right">输入 tokens</th>
                         <th className="px-3 py-2 text-right">输出 tokens</th>
+                        <th className="px-3 py-2 text-right">图片 tokens</th>
                         <th className="px-3 py-2 text-right">费用</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-neutral-100">
                       {detail.by_model.length === 0 && (
-                        <tr><td colSpan={6} className="px-3 py-6 text-center text-neutral-400">该区间没有成功调用</td></tr>
+                        <tr><td colSpan={7} className="px-3 py-6 text-center text-neutral-400">该区间没有成功调用</td></tr>
                       )}
                       {detail.by_model.map((m) => (
                         <tr key={`${m.kind}-${m.model}`}>
@@ -709,6 +851,7 @@ export default function CesAiPanel() {
                           <td className="px-3 py-2 text-right">{fmtNum(m.calls)}</td>
                           <td className="px-3 py-2 text-right">{fmtNum(m.prompt_tokens)}</td>
                           <td className="px-3 py-2 text-right">{fmtNum(m.completion_tokens)}</td>
+                          <td className="px-3 py-2 text-right">{fmtNum(m.image_tokens || 0)}</td>
                           <td className="px-3 py-2 text-right font-medium">{fmtCost(m.cost_cny)}</td>
                         </tr>
                       ))}
@@ -726,12 +869,13 @@ export default function CesAiPanel() {
                         <th className="px-3 py-2 text-right">调用</th>
                         <th className="px-3 py-2 text-right">输入 tokens</th>
                         <th className="px-3 py-2 text-right">输出 tokens</th>
+                        <th className="px-3 py-2 text-right">图片 tokens</th>
                         <th className="px-3 py-2 text-right">费用</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-neutral-100">
                       {detail.by_day.length === 0 && (
-                        <tr><td colSpan={6} className="px-3 py-6 text-center text-neutral-400">该区间没有成功调用</td></tr>
+                        <tr><td colSpan={7} className="px-3 py-6 text-center text-neutral-400">该区间没有成功调用</td></tr>
                       )}
                       {detail.by_day.map((r) => (
                         <tr key={`${r.day}-${r.model}`}>
@@ -740,6 +884,7 @@ export default function CesAiPanel() {
                           <td className="px-3 py-2 text-right">{fmtNum(r.calls)}</td>
                           <td className="px-3 py-2 text-right">{fmtNum(r.prompt_tokens)}</td>
                           <td className="px-3 py-2 text-right">{fmtNum(r.completion_tokens)}</td>
+                          <td className="px-3 py-2 text-right">{fmtNum(r.image_tokens || 0)}</td>
                           <td className="px-3 py-2 text-right font-medium">{fmtCost(r.cost_cny)}</td>
                         </tr>
                       ))}
@@ -781,7 +926,7 @@ export default function CesAiPanel() {
                     value={form.kind}
                     onChange={(e) => {
                       const kind = e.target.value as ModelKind;
-                      const protocol = kind === 'search' ? 'bocha' : 'openai';
+                      const protocol = defaultProtocolFor(kind);
                       setForm({
                         ...form,
                         kind,
@@ -794,6 +939,7 @@ export default function CesAiPanel() {
                     <option value="chat">文本对话（chat）</option>
                     <option value="embedding">向量（embedding）</option>
                     <option value="search">搜索（search）</option>
+                    <option value="asr">语音转文字（asr）</option>
                   </select>
                 </div>
               </div>
@@ -818,6 +964,33 @@ export default function CesAiPanel() {
                 </div>
               )}
 
+              {form.kind === 'embedding' && (
+                <div>
+                  <label className="block text-[11px] text-neutral-500 mb-1">向量接口协议（接口 URL 在下方自行填写）</label>
+                  <select
+                    value={form.protocol}
+                    onChange={(e) => {
+                      const protocol = e.target.value;
+                      setForm({
+                        ...form,
+                        protocol,
+                        routes: form.routes.map((r) => ({ ...r, auth_type: defaultAuth(protocol, form.kind) })),
+                      });
+                    }}
+                    className="w-full h-9 px-2 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
+                  >
+                    {EMBEDDING_PROTOCOLS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                  </select>
+                </div>
+              )}
+
+              {form.kind === 'asr' && (
+                <div className="text-[11px] text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-lg px-3 py-2">
+                  语音转文字固定使用阿里云百炼异步录音文件识别协议：先在下方填「提交任务」完整 URL（如 .../api/v1/services/audio/asr/transcription），
+                  查询结果默认同源 /api/v1/tasks/&#123;task_id&#125;（可在路由 read_endpoint_url 覆盖）。
+                </div>
+              )}
+
               <div className="grid grid-cols-3 gap-3">
                 {form.kind === 'search' ? (
                   <div>
@@ -832,7 +1005,11 @@ export default function CesAiPanel() {
                 ) : (
                   <>
                     <div>
-                      <label className="block text-[11px] text-neutral-500 mb-1">输入单价（元 / 百万 token）</label>
+                      <label className="block text-[11px] text-neutral-500 mb-1">
+                        {form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL
+                          ? '文本输入单价（元 / 百万 token）'
+                          : '输入单价（元 / 百万 token）'}
+                      </label>
                       <input
                         type="number" min={0} step="0.0001"
                         value={form.input_price_per_1m}
@@ -840,12 +1017,23 @@ export default function CesAiPanel() {
                         className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
                       />
                     </div>
+                    {form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL && (
+                      <div>
+                        <label className="block text-[11px] text-neutral-500 mb-1">图片输入单价（元 / 百万 token）</label>
+                        <input
+                          type="number" min={0} step="0.0001"
+                          value={form.price_in_image_per_1m}
+                          onChange={(e) => setForm({ ...form, price_in_image_per_1m: e.target.value })}
+                          className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
+                        />
+                      </div>
+                    )}
                     <div>
                       <label className="block text-[11px] text-neutral-500 mb-1">输出单价（元 / 百万 token）</label>
                       <input
                         type="number" min={0} step="0.0001"
-                        disabled={form.kind !== 'chat'}
-                        value={form.kind === 'chat' ? form.output_price_per_1m : '0'}
+                        disabled={form.kind !== 'chat' && form.kind !== 'asr'}
+                        value={form.kind === 'chat' || form.kind === 'asr' ? form.output_price_per_1m : '0'}
                         onChange={(e) => setForm({ ...form, output_price_per_1m: e.target.value })}
                         className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm disabled:bg-neutral-100 disabled:text-neutral-400 focus:border-brand-400 focus:outline-none"
                       />
@@ -874,7 +1062,11 @@ export default function CesAiPanel() {
                     <div className="text-[11px] text-neutral-400 mt-0.5">
                       {form.kind === 'search'
                         ? '填完整搜索接口 URL（可自定义/代理地址）；超时、5xx、429、401 时自动切换下一条备用接口。'
-                        : '填 Base URL（如 https://host/v1），系统自动拼接 /chat/completions 或 /embeddings；主接口失败自动切备用。'}
+                        : form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL
+                          ? '填完整接口地址（如 https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding），不会自动拼 /embeddings；主接口失败自动切备用。'
+                          : form.kind === 'asr'
+                            ? '填提交任务完整接口地址（如 https://dashscope.aliyuncs.com/api/v1/services/audio/asr/transcription）；主接口失败自动切备用。'
+                            : '填 Base URL（如 https://host/v1），系统自动拼接 /chat/completions 或 /embeddings；主接口失败自动切备用。'}
                     </div>
                   </div>
                   <button
@@ -928,7 +1120,15 @@ export default function CesAiPanel() {
                               routes[idx] = { ...r, endpoint_url: e.target.value };
                               setForm({ ...form, routes });
                             }}
-                            placeholder={form.kind === 'search' ? 'https://api.bochaai.com/v1/web-search' : 'https://api.deepseek.com/v1'}
+                            placeholder={
+                              form.kind === 'search'
+                                ? 'https://api.bochaai.com/v1/web-search'
+                                : form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL
+                                  ? 'https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding'
+                                  : form.kind === 'asr'
+                                    ? 'https://dashscope.aliyuncs.com/api/v1/services/audio/asr/transcription'
+                                    : 'https://api.deepseek.com/v1'
+                            }
                             className="w-full h-8 px-2 rounded-lg border border-neutral-200 text-xs font-mono focus:border-brand-400 focus:outline-none"
                           />
                         </div>
@@ -977,6 +1177,23 @@ export default function CesAiPanel() {
                           />
                         </div>
                       </div>
+                      {form.kind === 'asr' && (
+                        <div className="mt-2">
+                          <label className="block text-[10.5px] text-neutral-500 mb-1">
+                            查询接口地址（选填，可用 &#123;task_id&#125; 占位；留空默认同源 /api/v1/tasks/&#123;task_id&#125;）
+                          </label>
+                          <input
+                            value={r.read_endpoint_url || ''}
+                            onChange={(e) => {
+                              const routes = [...form.routes];
+                              routes[idx] = { ...r, read_endpoint_url: e.target.value };
+                              setForm({ ...form, routes });
+                            }}
+                            placeholder="https://dashscope.aliyuncs.com/api/v1/tasks/{task_id}"
+                            className="w-full h-8 px-2 rounded-lg border border-neutral-200 text-xs font-mono focus:border-brand-400 focus:outline-none"
+                          />
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
