@@ -44,6 +44,25 @@ type CustomerRow = {
   today_tokens: number;
   today_cost_cny: number;
   last_call_at: string | null;
+  // ── 平台 AI 钱包（migrations/0053）──
+  balance?: number;
+  total_recharged?: number;
+  total_consumed?: number;
+  wallet_updated_at?: string | null;
+};
+
+type WalletLedgerItem = {
+  id: number;
+  user_id: string;
+  source: string;
+  source_ref: string;
+  amount: number;
+  balance_after: number;
+  note: string | null;
+  operator_user_id: string | null;
+  device_id: string | null;
+  metadata: Record<string, any>;
+  created_at: string | null;
 };
 
 type ModelKind = 'chat' | 'embedding' | 'search' | 'asr';
@@ -198,6 +217,64 @@ function fmtTime(t: string | null | undefined): string {
   }
 }
 
+function fmtFullTime(t: string | null | undefined): string {
+  if (!t) return '—';
+  try {
+    return new Date(t).toLocaleString('zh-CN', { hour12: false });
+  } catch {
+    return t;
+  }
+}
+
+// ── AI 钱包展示（通用：后端新增 source 时这里没登记也能原样显示，未来支付/退款行无需改代码） ──
+
+const WALLET_SOURCE_LABEL: Record<string, string> = {
+  grant: '首次赠送',
+  manual: '管理员调整',
+  usage: '网关扣费',
+  payment: '扫码支付',
+  refund: '退款',
+};
+
+function walletSourceLabel(source: string): string {
+  return WALLET_SOURCE_LABEL[source] || source || '—';
+}
+
+function fmtBalance(n: number | undefined | null): string {
+  const v = Number(n) || 0;
+  return `${v < 0 ? '-' : ''}¥${Math.abs(v).toFixed(2)}`;
+}
+
+function fmtEntryAmount(n: number | undefined | null): string {
+  const v = Number(n) || 0;
+  const abs = Math.abs(v).toFixed(4).replace(/0+$/, '').replace(/\.$/, '');
+  return `${v < 0 ? '-' : '+'}¥${abs}`;
+}
+
+function genIdempotencyKey(): string {
+  try {
+    if (typeof crypto !== 'undefined' && typeof (crypto as any).randomUUID === 'function') {
+      return (crypto as any).randomUUID();
+    }
+  } catch { /* fallback */ }
+  return `adj-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** 流水附注：按 source 取 metadata 关键信息；未知 source 退回 source_ref（未来扩展自动兼容） */
+function walletMetaText(it: WalletLedgerItem): string {
+  const m = it.metadata || {};
+  if (it.source === 'usage') {
+    const parts = [m.model ? String(m.model) : '', m.kind ? kindLabel(String(m.kind)) : ''].filter(Boolean);
+    if (parts.length) return parts.join(' · ');
+  }
+  if (it.source === 'payment' || it.source === 'refund') {
+    const parts = [m.channel ? String(m.channel) : '', m.transaction_id ? String(m.transaction_id) : ''].filter(Boolean);
+    if (parts.length) return parts.join(' · ');
+  }
+  if (m.kind === 'initial_grant') return '初始赠金';
+  return it.source_ref || '—';
+}
+
 const EMPTY_FORM: PriceForm = {
   isNew: true,
   model: '',
@@ -296,6 +373,21 @@ export default function CesAiPanel() {
   const [detailErr, setDetailErr] = useState('');
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+
+  // ── AI 钱包（加余额 + 流水 + 到账提示；不走支付通道，仅管理员手动入账）──
+  const [walletNotice, setWalletNotice] = useState('');
+  const [adjustUser, setAdjustUser] = useState<CustomerRow | null>(null);
+  const [adjustAmount, setAdjustAmount] = useState('');
+  const [adjustNote, setAdjustNote] = useState('');
+  const [adjustKey, setAdjustKey] = useState('');
+  const [adjustErr, setAdjustErr] = useState('');
+  const [adjustSaving, setAdjustSaving] = useState(false);
+  const [ledgerUser, setLedgerUser] = useState<CustomerRow | null>(null);
+  const [ledgerItems, setLedgerItems] = useState<WalletLedgerItem[]>([]);
+  const [ledgerTotal, setLedgerTotal] = useState(0);
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerLoading, setLedgerLoading] = useState(false);
+  const [ledgerErr, setLedgerErr] = useState('');
 
   // ── 模型单价 ──
   const [prices, setPrices] = useState<PriceRow[]>([]);
@@ -401,6 +493,100 @@ export default function CesAiPanel() {
     setFromDate('');
     setToDate('');
     loadDetail(c.user_id);
+  };
+
+  // ── AI 钱包 ──
+
+  const loadWalletLedger = useCallback(async (userId: string, pageNo: number) => {
+    const token = getToken();
+    if (!token) return;
+    setLedgerLoading(true);
+    setLedgerErr('');
+    try {
+      const qs = new URLSearchParams({ user_id: userId, page: String(pageNo), size: '10' });
+      const r = await fetch(`/api/admin/ces/ai/wallet/ledger?${qs.toString()}`, {
+        cache: 'no-store',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d?.message || `加载失败（${r.status}）`);
+      setLedgerItems(d.items || []);
+      setLedgerTotal(Number(d.total) || 0);
+      setLedgerPage(Number(d.page) || pageNo);
+    } catch (e: any) {
+      setLedgerErr(e?.message || '加载失败');
+      setLedgerItems([]);
+      setLedgerTotal(0);
+    } finally {
+      setLedgerLoading(false);
+    }
+  }, []);
+
+  const openLedger = (c: CustomerRow) => {
+    setLedgerUser(c);
+    setLedgerItems([]);
+    setLedgerTotal(0);
+    setLedgerErr('');
+    setLedgerPage(1);
+    loadWalletLedger(c.user_id, 1);
+  };
+
+  const openAdjust = (c: CustomerRow) => {
+    setAdjustUser(c);
+    setAdjustAmount('');
+    setAdjustNote('');
+    // 幂等键弹窗打开时生成一次：重复点击/网络重试都带同一个 key，服务端只入账一次
+    setAdjustKey(genIdempotencyKey());
+    setAdjustErr('');
+  };
+
+  const submitAdjust = async () => {
+    if (!adjustUser) return;
+    const token = getToken();
+    if (!token) return;
+    const amt = Number(adjustAmount);
+    if (!adjustAmount.trim() || !Number.isFinite(amt) || amt === 0) {
+      setAdjustErr('请输入非零金额（正数加余额，负数冲正）');
+      return;
+    }
+    if (Math.abs(amt * 100 - Math.round(amt * 100)) > 1e-6) {
+      setAdjustErr('金额最多两位小数');
+      return;
+    }
+    if (amt < 0 && !adjustNote.trim()) {
+      setAdjustErr('减少余额（冲正）必须填写备注');
+      return;
+    }
+    setAdjustErr('');
+    setAdjustSaving(true);
+    try {
+      const r = await fetch('/api/admin/ces/ai/wallet/adjust', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          user_id: adjustUser.user_id,
+          amount: amt,
+          note: adjustNote.trim(),
+          idempotency_key: adjustKey,
+        }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d?.message || d?.error?.message || `入账失败（${r.status}）`);
+      const target = adjustUser;
+      const who = target.email || target.user_id.slice(0, 8);
+      // 以服务端返回的 amount 为准（幂等重放时返回的是首次入账金额，不是本次输入框里的值）
+      const applied = Number.isFinite(Number(d?.amount)) && Number(d?.amount) !== 0 ? Number(d.amount) : amt;
+      setAdjustUser(null);
+      setWalletNotice(
+        `${applied > 0 ? '已入账' : '已冲正'} ${fmtBalance(Math.abs(applied))}（${who}），当前余额 ${fmtBalance(d.balance)}。请让客户在 CES「授权与激活 → 刷新授权」，余额立即生效。`,
+      );
+      loadOverview();
+    } catch (e: any) {
+      setAdjustErr(e?.message || '入账失败');
+    } finally {
+      setAdjustSaving(false);
+    }
   };
 
   const savePrice = async () => {
@@ -613,6 +799,12 @@ export default function CesAiPanel() {
           </div>
 
           {err && <div className="mb-3 rounded-lg bg-red-50 border border-red-200 px-4 py-2.5 text-xs text-red-700">{err}</div>}
+          {walletNotice && (
+            <div className="mb-3 rounded-lg bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs text-emerald-800 flex items-start justify-between gap-3">
+              <span>{walletNotice}</span>
+              <button onClick={() => setWalletNotice('')} className="text-emerald-600 hover:text-emerald-800 shrink-0">关闭</button>
+            </div>
+          )}
 
           <div className="bg-white border rounded-xl overflow-hidden">
             <div className="overflow-x-auto">
@@ -620,6 +812,7 @@ export default function CesAiPanel() {
                 <thead className="bg-neutral-100 text-neutral-500 text-xs uppercase">
                   <tr>
                     <th className="px-4 py-3 text-left">客户</th>
+                    <th className="px-4 py-3 text-right">AI 余额</th>
                     <th className="px-4 py-3 text-right">设备</th>
                     <th className="px-4 py-3 text-right">本月调用</th>
                     <th className="px-4 py-3 text-right">本月输入 tokens</th>
@@ -634,16 +827,25 @@ export default function CesAiPanel() {
                 </thead>
                 <tbody className="divide-y divide-neutral-100">
                   {loading && (
-                    <tr><td colSpan={11} className="px-4 py-10 text-center text-neutral-400 text-xs">加载中…</td></tr>
+                    <tr><td colSpan={12} className="px-4 py-10 text-center text-neutral-400 text-xs">加载中…</td></tr>
                   )}
                   {!loading && customers.length === 0 && (
-                    <tr><td colSpan={11} className="px-4 py-10 text-center text-neutral-400 text-xs">暂无客户用量记录</td></tr>
+                    <tr><td colSpan={12} className="px-4 py-10 text-center text-neutral-400 text-xs">暂无客户记录</td></tr>
                   )}
                   {!loading && customers.map((c) => (
                     <tr key={c.user_id} className="hover:bg-neutral-50">
                       <td className="px-4 py-3">
                         <div className="font-medium text-neutral-800">{c.email || '（无邮箱）'}</div>
                         <div className="text-[11px] text-neutral-400">{c.name || c.user_id.slice(0, 8)}</div>
+                      </td>
+                      <td className="px-4 py-3 text-right text-xs whitespace-nowrap">
+                        <button
+                          onClick={() => openLedger(c)}
+                          title="查看 AI 钱包流水"
+                          className={`font-semibold underline decoration-dotted underline-offset-2 hover:opacity-80 ${Number(c.balance) < 0 ? 'text-red-600' : Number(c.balance) > 0 ? 'text-emerald-700' : 'text-neutral-500'}`}
+                        >
+                          {fmtBalance(c.balance)}
+                        </button>
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-neutral-600">{c.devices}</td>
                       <td className="px-4 py-3 text-right text-xs text-neutral-600">{fmtNum(c.month_calls)}</td>
@@ -655,6 +857,7 @@ export default function CesAiPanel() {
                       <td className="px-4 py-3 text-right text-xs text-neutral-500">{fmtNum(c.today_tokens)}</td>
                       <td className="px-4 py-3 text-xs text-neutral-500 whitespace-nowrap">{fmtTime(c.last_call_at)}</td>
                       <td className="px-4 py-3 text-right">
+                        <button onClick={() => openAdjust(c)} className="text-xs font-medium text-emerald-700 hover:text-emerald-900 whitespace-nowrap mr-3">加余额</button>
                         <button onClick={() => openDetail(c)} className="text-xs font-medium text-brand-600 hover:text-brand-800 whitespace-nowrap">用量明细</button>
                       </td>
                     </tr>
@@ -1303,6 +1506,162 @@ export default function CesAiPanel() {
                   关闭
                 </button>
               </div>
+            </div>
+          </Modal>
+        );
+      })()}
+
+      {/* 人工加余额弹窗（不走任何支付通道：线下收款后管理员直接入账，写流水 + 幂等键防双击） */}
+      {adjustUser && (
+        <Modal onClose={() => setAdjustUser(null)} closeOnBackdrop={false} closeOnEsc={false}>
+          <div className="bg-white rounded-xl w-full max-w-md p-5">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div>
+                <h2 className="text-base font-bold text-neutral-900">加余额</h2>
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  {adjustUser.email || '（无邮箱）'} · 当前余额 {fmtBalance(adjustUser.balance)}
+                </p>
+              </div>
+              <button onClick={() => setAdjustUser(null)} className="text-neutral-400 hover:text-neutral-700 text-xl leading-none">×</button>
+            </div>
+
+            {adjustErr && <div className="mb-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">{adjustErr}</div>}
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11px] text-neutral-500 mb-1">金额（元，正数入账；负数冲正须填备注）</label>
+                <input
+                  value={adjustAmount}
+                  onChange={(e) => setAdjustAmount(e.target.value)}
+                  placeholder="例如 100 或 -100"
+                  inputMode="decimal"
+                  className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-neutral-500 mb-1">备注</label>
+                <input
+                  value={adjustNote}
+                  onChange={(e) => setAdjustNote(e.target.value)}
+                  placeholder="如：微信收款 100 元 / 冲正误加"
+                  className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
+                />
+              </div>
+              <p className="text-[11px] text-neutral-400 leading-relaxed">
+                不接任何支付通道，确认后立即写入余额与流水（操作人取当前登录管理员）。到账需客户在 CES「授权与激活 → 刷新授权」。
+              </p>
+            </div>
+
+            <div className="flex justify-end gap-2 mt-5">
+              <button onClick={() => setAdjustUser(null)} className="h-9 px-4 rounded-lg border border-neutral-200 text-sm text-neutral-600 hover:bg-neutral-50">
+                取消
+              </button>
+              <button
+                onClick={submitAdjust}
+                disabled={adjustSaving}
+                className="h-9 px-4 rounded-lg bg-brand-600 text-white text-sm font-medium hover:bg-brand-700 disabled:opacity-50"
+              >
+                {adjustSaving ? '提交中…' : '确认入账'}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* AI 钱包流水弹窗：按 source + metadata 通用渲染（未来 payment / refund 行无需改前端） */}
+      {ledgerUser && (() => {
+        const ledgerSize = 10;
+        const ledgerPages = Math.max(1, Math.ceil(ledgerTotal / ledgerSize));
+        return (
+          <Modal onClose={() => setLedgerUser(null)}>
+            <div className="bg-white rounded-xl w-full max-w-4xl max-h-[85vh] overflow-auto p-5">
+              <div className="flex items-start justify-between gap-3 mb-3">
+                <div>
+                  <h2 className="text-base font-bold text-neutral-900">AI 钱包流水 · {ledgerUser.email || ledgerUser.user_id.slice(0, 8)}</h2>
+                  <p className="text-[11px] text-neutral-500 mt-0.5">
+                    当前余额 {fmtBalance(ledgerUser.balance)} · 累计入账 {fmtBalance(ledgerUser.total_recharged)} · 累计消耗 {fmtBalance(ledgerUser.total_consumed)}
+                  </p>
+                </div>
+                <button onClick={() => setLedgerUser(null)} className="text-neutral-400 hover:text-neutral-700 text-xl leading-none">×</button>
+              </div>
+
+              {ledgerErr && <div className="mb-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">{ledgerErr}</div>}
+
+              <div className="flex justify-end mb-2">
+                <button
+                  onClick={() => loadWalletLedger(ledgerUser.user_id, ledgerPage)}
+                  className="h-8 px-3 rounded-lg bg-white border border-neutral-200 text-xs text-neutral-600 hover:border-brand-300"
+                >
+                  刷新
+                </button>
+              </div>
+
+              <div className="border border-neutral-200 rounded-lg overflow-hidden">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs min-w-[760px]">
+                    <thead className="bg-neutral-100 text-neutral-500">
+                      <tr>
+                        <th className="px-3 py-2 text-left">时间</th>
+                        <th className="px-3 py-2 text-left">类型</th>
+                        <th className="px-3 py-2 text-right">金额</th>
+                        <th className="px-3 py-2 text-right">变动后余额</th>
+                        <th className="px-3 py-2 text-left">备注 / 说明</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-100">
+                      {ledgerLoading && (
+                        <tr><td colSpan={5} className="px-3 py-6 text-center text-neutral-400">加载中…</td></tr>
+                      )}
+                      {!ledgerLoading && ledgerItems.length === 0 && (
+                        <tr><td colSpan={5} className="px-3 py-6 text-center text-neutral-400">暂无流水</td></tr>
+                      )}
+                      {!ledgerLoading && ledgerItems.map((it) => (
+                        <tr key={it.id}>
+                          <td className="px-3 py-2 text-neutral-500 whitespace-nowrap">{fmtFullTime(it.created_at)}</td>
+                          <td className="px-3 py-2 whitespace-nowrap">
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700 text-[11px]">
+                              {walletSourceLabel(it.source)}
+                            </span>
+                            {it.operator_user_id && (
+                              <span className="ml-1 text-[10.5px] text-neutral-400">操作人 {it.operator_user_id.slice(0, 8)}</span>
+                            )}
+                          </td>
+                          <td className={`px-3 py-2 text-right font-medium whitespace-nowrap ${it.amount < 0 ? 'text-red-600' : 'text-emerald-700'}`}>
+                            {fmtEntryAmount(it.amount)}
+                          </td>
+                          <td className="px-3 py-2 text-right whitespace-nowrap">{fmtBalance(it.balance_after)}</td>
+                          <td className="px-3 py-2 text-neutral-600">
+                            <div>{it.note || '—'}</div>
+                            <div className="text-[10.5px] text-neutral-400 break-all">{walletMetaText(it)}</div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {ledgerPages > 1 && (
+                <div className="flex items-center justify-between px-1 py-3 text-xs text-neutral-500">
+                  <span>共 {ledgerTotal} 条 · 第 {ledgerPage} / {ledgerPages} 页</span>
+                  <div className="flex gap-2">
+                    <button
+                      disabled={ledgerPage <= 1}
+                      onClick={() => loadWalletLedger(ledgerUser.user_id, ledgerPage - 1)}
+                      className="px-2.5 py-1 rounded border border-neutral-200 disabled:opacity-40"
+                    >
+                      上一页
+                    </button>
+                    <button
+                      disabled={ledgerPage >= ledgerPages}
+                      onClick={() => loadWalletLedger(ledgerUser.user_id, ledgerPage + 1)}
+                      className="px-2.5 py-1 rounded border border-neutral-200 disabled:opacity-40"
+                    >
+                      下一页
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </Modal>
         );

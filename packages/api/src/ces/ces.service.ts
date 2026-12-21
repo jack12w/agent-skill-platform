@@ -15,6 +15,7 @@ import { decryptSecret, encryptSecret, maskKey } from './ces-ai-crypto';
 import { resolvePluginSubscription } from '../plugins/plugin-entitlement-resolve';
 import { isTeamTier } from '../plugins/plugin-auth.util';
 import { CesUsageQueueService } from './ces-usage-queue.service';
+import { CesWalletService, WALLET_CURRENCY } from './ces-wallet.service';
 
 /** 设备令牌绝对有效期（与 plugins-auth.service.ts 的 TOKEN_MAX_AGE_MS 保持一致：90 天） */
 const TOKEN_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
@@ -152,6 +153,7 @@ export class CesService {
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly usageQueue: CesUsageQueueService,
+    private readonly wallet: CesWalletService,
   ) {}
 
   // ───────────────────────── 设备鉴权 ─────────────────────────
@@ -815,6 +817,26 @@ export class CesService {
     };
   }
 
+  /**
+   * 钱包快照（device/check 心跳 & ai/me 共用）：首次触达自动建钱包（赠 10 元，幂等）。
+   * 字段名是 CES 侧契约：balance / balance_updated_at / wallet_seq / currency。
+   * balance 原样 4 位小数下发（CES 按差额对齐本地余额；截成 2 位会造成每次心跳写微量 adjust）。
+   */
+  async walletSnapshot(userId: string): Promise<{
+    balance: number;
+    balance_updated_at: string | null;
+    currency: string;
+    wallet_seq: number;
+  }> {
+    const w = await this.wallet.ensureWallet(userId);
+    return {
+      balance: w.balance,
+      balance_updated_at: w.updated_at,
+      currency: WALLET_CURRENCY,
+      wallet_seq: w.seq,
+    };
+  }
+
   /** GET /api/ces/device/check —— 任意情况 2xx 返回，结果看 body（CES 客户端契约） */
   async deviceCheck(body: any): Promise<Record<string, any>> {
     const auth = await this.authenticate(body?.device_token, body?.device_id);
@@ -832,9 +854,10 @@ export class CesService {
       }
       return { valid: false, code: 'REAUTH', message: auth.message };
     }
-    const [ai, prices] = await Promise.all([
+    const [ai, prices, wallet] = await Promise.all([
       this.overviewForUser(auth.userId),
       this.listPrices(true),
+      this.walletSnapshot(auth.userId),
     ]);
     return {
       valid: true,
@@ -855,6 +878,11 @@ export class CesService {
         today_tokens: ai.today_tokens,
         today_cost_cny: ai.today_cost_cny,
         by_model: ai.by_model,
+        // ── 平台 AI 钱包（migrations/0053）──
+        balance: wallet.balance,
+        balance_updated_at: wallet.balance_updated_at,
+        currency: wallet.currency,
+        wallet_seq: wallet.wallet_seq,
         ...this.modelCatalog(prices),
       },
     };
@@ -877,6 +905,8 @@ export class CesService {
           WHERE p.slug = $1 AND d.revoked_at IS NULL
          UNION
          SELECT DISTINCT user_id FROM ces_ai_usage
+         UNION
+         SELECT DISTINCT user_id FROM ces_ai_wallet
        ),
        agg AS (
          SELECT user_id,
@@ -899,6 +929,14 @@ export class CesService {
           WHERE p.slug = $1 AND d.revoked_at IS NULL
           GROUP BY d.user_id
        ),
+       led AS (
+         -- 累计入账/消耗由流水派生（不冗余存列，未来新增 payment/refund 口径不漂移）
+         SELECT user_id,
+                COALESCE(SUM(amount) FILTER (WHERE amount > 0), 0) AS total_recharged,
+                COALESCE(SUM(-amount) FILTER (WHERE amount < 0), 0) AS total_consumed
+           FROM ces_ai_wallet_ledger
+          GROUP BY user_id
+       ),
        base AS (
          SELECT cu.user_id, u.email, u.name,
                 COALESCE(dev.devices, 0)::int AS devices,
@@ -910,11 +948,17 @@ export class CesService {
                 COALESCE(a.month_cost_cny, 0) AS month_cost_cny,
                 COALESCE(a.today_tokens, 0)::bigint AS today_tokens,
                 COALESCE(a.today_cost_cny, 0) AS today_cost_cny,
-                a.last_call_at
+                a.last_call_at,
+                COALESCE(w.balance, 0) AS balance,
+                w.updated_at AS wallet_updated_at,
+                COALESCE(led.total_recharged, 0) AS total_recharged,
+                COALESCE(led.total_consumed, 0) AS total_consumed
            FROM ces_users cu
            JOIN users u ON u.id = cu.user_id
            LEFT JOIN agg a ON a.user_id = cu.user_id
            LEFT JOIN dev ON dev.user_id = cu.user_id
+           LEFT JOIN ces_ai_wallet w ON w.user_id = cu.user_id
+           LEFT JOIN led ON led.user_id = cu.user_id
           WHERE ($2 = '' OR u.email ILIKE $2 OR u.name ILIKE $2)
        )
        SELECT *, COUNT(*) OVER() AS total_count
@@ -939,6 +983,11 @@ export class CesService {
       today_tokens: num(r.today_tokens),
       today_cost_cny: round4(num(r.today_cost_cny)),
       last_call_at: iso(r.last_call_at),
+      // ── 钱包（migrations/0053）──
+      balance: round4(num(r.balance)),
+      total_recharged: round4(num(r.total_recharged)),
+      total_consumed: round4(num(r.total_consumed)),
+      wallet_updated_at: iso(r.wallet_updated_at),
     }));
 
     const sumRows: any[] = await this.dataSource.query(

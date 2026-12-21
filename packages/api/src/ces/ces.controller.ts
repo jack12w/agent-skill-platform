@@ -93,10 +93,12 @@ export class CesController {
       }
       throw new HttpException({ error: { code: 'REAUTH', message: auth.message } }, 401);
     }
-    const [ai, prices] = await Promise.all([
+    const [ai, prices, wallet] = await Promise.all([
       this.ces.overviewForUser(auth.userId),
       // 设备侧只需要模型清单，不取接口路由（避免无谓解密路由 Key）
       this.ces.listPrices(true, false),
+      // 平台 AI 钱包快照（与 device/check 同一口径；首次触达自动建钱包并赠 10 元）
+      this.ces.walletSnapshot(auth.userId),
     ]);
     return {
       owner_user_id: auth.userId,
@@ -104,6 +106,7 @@ export class CesController {
       plugin: auth.plugin,
       ai: {
         ...ai,
+        ...wallet,
         ...this.ces.modelCatalog(prices),
       },
     };

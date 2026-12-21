@@ -1,6 +1,7 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { CesService, GatewayRoute, PriceRow } from './ces.service';
+import { CesWalletService } from './ces-wallet.service';
 
 /** 单次上游调用默认超时：120s（main.ts 对 /api/ces/ai/ 的响应超时放宽到 180s，留出余量） */
 function upstreamTimeoutMs(): number {
@@ -73,7 +74,9 @@ function fail(status: number, code: string, message: string): never {
  *
  * 入站只认设备头（X-CES-Device-Id / X-CES-Device-Token），鉴权复用 CesService.authenticate：
  * 设备有效 + 归属 CES业务中台 + 绑定的那一档订阅在期，否则 401 REAUTH / 402 SUBSCRIPTION_EXPIRED。
- * 不做积分/余额；失败调用也记一行（status=error, cost_cny=0）便于排障。
+ * 钱包（2026-12-20 起）：按真实 usage 扣平台钱包余额（migrations/0053）；调用前余额 <= 0 返回
+ * 402 AI_BALANCE_EXHAUSTED（独立错误码，绝不复用 SUBSCRIPTION_EXPIRED）；失败调用记一行
+ * status=error（cost=0）便于排障，不扣钱包。
  */
 @Injectable()
 export class CesAiService {
@@ -81,7 +84,10 @@ export class CesAiService {
   private readonly buckets = new Map<string, { count: number; resetAt: number }>();
   private readonly modelsCache = new Map<string, { at: number; models: UpstreamModelItem[] }>();
 
-  constructor(private readonly ces: CesService) {}
+  constructor(
+    private readonly ces: CesService,
+    private readonly wallet: CesWalletService,
+  ) {}
 
   /**
    * 后台「从上游拉取可用模型」：管理端选模型时直接挑真实上游 ID，避免手填错名 404。
@@ -229,6 +235,12 @@ export class CesAiService {
         fail(403, 'WRONG_PLUGIN', auth.message);
       }
       fail(401, 'REAUTH', auth.message);
+    }
+    // 钱包门禁：首次调用自动建钱包（赠 10 元，幂等）；余额 <= 0 直接拒绝，不调上游。
+    // 独立错误码 AI_BALANCE_EXHAUSTED —— CES 侧据此走「余额耗尽转人工」，不能当成订阅到期。
+    const wallet = await this.wallet.ensureWallet(auth.userId);
+    if (wallet.balance <= 0) {
+      fail(402, 'AI_BALANCE_EXHAUSTED', 'AI 余额已用完，请联系微信充值');
     }
     return auth;
   }

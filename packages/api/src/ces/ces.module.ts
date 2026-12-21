@@ -4,6 +4,7 @@ import { CesAdminController } from './ces-admin.controller';
 import { CesService } from './ces.service';
 import { CesAiService } from './ces-ai.service';
 import { CesUsageQueueService } from './ces-usage-queue.service';
+import { CesWalletService } from './ces-wallet.service';
 
 /**
  * CES 业务中台（SkillDepot 插件商品 ces-business-hub）平台侧模块。
@@ -11,12 +12,13 @@ import { CesUsageQueueService } from './ces-usage-queue.service';
  * 完全独立的旁路模块：
  *  - 不注册任何 TypeORM 实体（全部用参数化原生 SQL，避免 synchronize:false 下的 schema 漂移）；
  *  - 只读查询既有 plugin_devices / plugins / users / plugin_subscriptions（经 resolvePluginSubscription）；
- *  - 自有表仅 ces_ai_prices / ces_ai_usage（migrations/0049_ces_ai.sql，幂等新建）；
+ *  - 自有表仅 ces_ai_prices / ces_ai_usage（migrations/0049_ces_ai.sql，幂等新建）
+ *    与 ces_ai_wallet / ces_ai_wallet_ledger（migrations/0053_ces_ai_wallet.sql，幂等新建）；
  *  - 不改 plugins / auth / subscriptions 模块任何逻辑，回滚只需移除本模块注册。
  */
 @Module({
   controllers: [CesController, CesAdminController],
-  providers: [CesService, CesAiService, CesUsageQueueService],
+  providers: [CesService, CesAiService, CesUsageQueueService, CesWalletService],
   exports: [CesService],
 })
 export class CesModule {}

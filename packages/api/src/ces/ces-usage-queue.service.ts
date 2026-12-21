@@ -2,6 +2,7 @@ import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import Queue from 'bull';
+import { CesWalletService } from './ces-wallet.service';
 
 /** 一条待落库的 ces_ai_usage 记录（金额/成本已在调用侧算好，队列只负责可靠落库） */
 export interface CesUsageRow {
@@ -34,6 +35,7 @@ const INSERT_SQL = `
      request_id, billing_unit, calls, call_price_snapshot, route_id, image_tokens, image_price_snapshot)
   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
   ON CONFLICT (request_id) WHERE request_id <> '' DO NOTHING
+  RETURNING id
 `;
 
 /**
@@ -58,7 +60,10 @@ export class CesUsageQueueService implements OnModuleDestroy {
   private queue: Queue.Queue | null = null;
   private lastErrorLogAt = 0;
 
-  constructor(@InjectDataSource() private readonly dataSource: DataSource) {
+  constructor(
+    @InjectDataSource() private readonly dataSource: DataSource,
+    private readonly wallet: CesWalletService,
+  ) {
     const redisUrl = process.env.REDIS_URL;
     if (!redisUrl) {
       this.logger.warn('未配置 REDIS_URL，CES 用量记账走同步直写（无队列重试）');
@@ -144,29 +149,59 @@ export class CesUsageQueueService implements OnModuleDestroy {
     );
   }
 
+  /**
+   * 用量落库 + 钱包扣费同一事务（2026-12-20 钱包改造）：
+   *   - 先 INSERT ces_ai_usage ... ON CONFLICT DO NOTHING RETURNING id：
+   *     队列重试/重复投递时无返回行 → 直接结束，不重复扣；
+   *   - 仅当新插入成功、status='ok' 且 cost>0 才通过 CesWalletService.applyEntry 扣钱包
+   *     （source='usage' + source_ref=request_id，与流水唯一键二次幂等）；
+   *   - 任一步失败整体回滚，交给 Bull 重试；最终失败进 failed 集合（需告警）。
+   * 失败调用（status='error'，cost=0）只落用量行，不写钱包流水。
+   */
   private async insertRow(row: CesUsageRow): Promise<void> {
-    await this.dataSource.query(INSERT_SQL, [
-      row.userId,
-      row.deviceId,
-      row.kind,
-      row.model,
-      Math.max(0, Math.floor(row.promptTokens || 0)),
-      Math.max(0, Math.floor(row.cacheHitTokens || 0)),
-      Math.max(0, Math.floor(row.completionTokens || 0)),
-      Math.max(0, Math.floor(row.totalTokens || 0)),
-      row.inputPrice,
-      row.outputPrice,
-      row.costCny,
-      row.status,
-      row.errorCode || null,
-      row.requestId,
-      row.billingUnit,
-      row.calls,
-      row.callPrice,
-      row.routeId ?? null,
-      Math.max(0, Math.floor(row.imageTokens || 0)),
-      row.imagePrice,
-    ]);
+    await this.dataSource.transaction(async (mgr) => {
+      const inserted: any[] = await mgr.query(INSERT_SQL, [
+        row.userId,
+        row.deviceId,
+        row.kind,
+        row.model,
+        Math.max(0, Math.floor(row.promptTokens || 0)),
+        Math.max(0, Math.floor(row.cacheHitTokens || 0)),
+        Math.max(0, Math.floor(row.completionTokens || 0)),
+        Math.max(0, Math.floor(row.totalTokens || 0)),
+        row.inputPrice,
+        row.outputPrice,
+        row.costCny,
+        row.status,
+        row.errorCode || null,
+        row.requestId,
+        row.billingUnit,
+        row.calls,
+        row.callPrice,
+        row.routeId ?? null,
+        Math.max(0, Math.floor(row.imageTokens || 0)),
+        row.imagePrice,
+      ]);
+      if (!inserted || inserted.length === 0) return; // 幂等命中：已记过用量与账
+      if (row.status === 'ok' && Number(row.costCny) > 0) {
+        await this.wallet.applyEntry(
+          {
+            userId: row.userId,
+            source: 'usage',
+            sourceRef: row.requestId,
+            amount: -Number(row.costCny),
+            deviceId: row.deviceId || null,
+            metadata: {
+              model: row.model,
+              kind: row.kind,
+              billing_unit: row.billingUnit,
+              route_id: row.routeId ?? null,
+            },
+          },
+          mgr,
+        );
+      }
+    });
   }
 
   async onModuleDestroy() {
