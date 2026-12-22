@@ -21,6 +21,12 @@ function rerankRatePerMin(): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 60;
 }
 
+/** 重排全局每分钟上限（多客户共享；默认 5000，可用 CES_RERANK_GLOBAL_RATE_PER_MIN 调整） */
+function rerankGlobalRatePerMin(): number {
+  const n = Number(process.env.CES_RERANK_GLOBAL_RATE_PER_MIN || 5000);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 5000;
+}
+
 function upstreamConfig(provider: string): { base: string; key: string } {
   const p = String(provider || '').trim().toLowerCase();
   const prefix = 'LLM_UPSTREAM_' + p.toUpperCase().replace(/[^A-Z0-9]/g, '_');
@@ -229,7 +235,13 @@ export class CesAiService {
     }
     b.count += 1;
     if (b.count > limit) {
-      fail(429, 'RATE_LIMITED', `调用过于频繁（每设备每分钟上限 ${limit} 次），请稍后重试`);
+      fail(
+        429,
+        'RATE_LIMITED',
+        bucketPrefix === 'rerank-global'
+          ? `重排服务请求过于频繁（全局每分钟上限 ${limit} 次），请稍后重试`
+          : `调用过于频繁（每设备每分钟上限 ${limit} 次），请稍后重试`,
+      );
     }
   }
 
@@ -819,8 +831,8 @@ export class CesAiService {
   async rerank(headers: Record<string, any>, body: any) {
     const auth = await this.authOrFail(headers);
     this.checkRate(auth.deviceId, rerankRatePerMin(), 'rerank');
-    // 全局兜底（单进程内存桶；扩容多实例前需改 Redis 计数）
-    this.checkRate('__global__', 500, 'rerank-global');
+    // 全局兜底（单进程内存桶；默认 5000/min，多客户共享；扩容多实例前需改 Redis 计数）
+    this.checkRate('__global__', rerankGlobalRatePerMin(), 'rerank-global');
     const t0 = Date.now();
     const reqId = randomUUID();
     const b = body || {};
