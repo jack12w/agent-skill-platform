@@ -855,7 +855,7 @@ export class CesAiService {
       cleanQuery = inp.query.trim();
     } else if (isVl && inp.query && typeof inp.query === 'object') {
       if (typeof inp.query.text === 'string' && inp.query.text.trim()) cleanQuery = { text: inp.query.text.trim() };
-      else if (typeof inp.query.image === 'string' && inp.query.image) cleanQuery = { image: inp.query.image };
+      else if (typeof inp.query.image === 'string' && inp.query.image.trim()) cleanQuery = { image: inp.query.image };
     }
     if (!cleanQuery) {
       fail(400, 'INVALID_ARGS', 'input.query 需为非空字符串（vl 模型可为 {text} 或 {image}）');
@@ -863,20 +863,23 @@ export class CesAiService {
     if (!Array.isArray(inp.documents) || inp.documents.length === 0) {
       fail(400, 'INVALID_ARGS', 'input.documents 需为非空数组');
     }
-    if (inp.documents.length > 100) {
-      fail(400, 'INVALID_ARGS', `文档数超限：最多 100 条（当前 ${inp.documents.length}）`);
-    }
+    // 文档数上限按模态分别限制（对齐百炼 qwen3-vl-rerank 规范：文本 100 / 图片 40 / 视频 4）
+    let textCount = 0;
     let imageCount = 0;
     let videoCount = 0;
     const cleanDocs: any[] = [];
     for (const d of inp.documents) {
       if (typeof d === 'string') {
         if (!d.trim()) fail(400, 'INVALID_ARGS', 'documents 不能包含空字符串');
+        textCount += 1;
         cleanDocs.push(d);
       } else if (d && typeof d === 'object' && typeof (d as any).text === 'string') {
+        if (!(d as any).text.trim()) fail(400, 'INVALID_ARGS', 'documents 不能包含空文本');
+        textCount += 1;
         cleanDocs.push({ text: (d as any).text });
       } else if (d && typeof d === 'object' && typeof (d as any).image === 'string') {
         if (!isVl) fail(400, 'INVALID_ARGS', '当前重排模型不支持图片文档（需 dashscope_vl_rerank 协议）');
+        if (!(d as any).image.trim()) fail(400, 'INVALID_ARGS', 'documents 不能包含空图片');
         imageCount += 1;
         cleanDocs.push({ image: (d as any).image });
       } else if (d && typeof d === 'object' && typeof (d as any).video === 'string') {
@@ -890,6 +893,7 @@ export class CesAiService {
         fail(400, 'INVALID_ARGS', 'documents 元素只能是字符串或 {text}/{image}/{video}');
       }
     }
+    if (textCount > 100) fail(400, 'INVALID_ARGS', `文本文档超限：最多 100 条（当前 ${textCount}）`);
     if (imageCount > 40) fail(400, 'INVALID_ARGS', `图片文档超限：最多 40 条（当前 ${imageCount}）`);
     if (videoCount > 4) fail(400, 'INVALID_ARGS', `视频文档超限：最多 4 条（当前 ${videoCount}）`);
 
@@ -898,15 +902,17 @@ export class CesAiService {
       pIn.top_n === undefined || pIn.top_n === null || pIn.top_n === ''
         ? cleanDocs.length
         : Number(pIn.top_n);
-    if (!Number.isInteger(topRaw) || topRaw < 1 || topRaw > cleanDocs.length) {
-      fail(400, 'INVALID_ARGS', `parameters.top_n 需为 1–${cleanDocs.length} 的整数`);
+    if (!Number.isInteger(topRaw) || topRaw < 1) {
+      fail(400, 'INVALID_ARGS', 'parameters.top_n 需为正整数');
     }
+    // 百炼规范：top_n 大于文档总数时返回全部文档，不在平台报错（这里按文档总数归一，行为一致）
+    const topN = Math.min(topRaw, cleanDocs.length);
     const parameters: Record<string, any> = {
-      top_n: topRaw,
+      top_n: topN,
       return_documents: pIn.return_documents === true,
     };
     if (typeof pIn.instruct === 'string' && pIn.instruct.trim()) {
-      parameters.instruct = pIn.instruct.trim().slice(0, 2000);
+      parameters.instruct = pIn.instruct.trim();
     }
     if (videoCount > 0 && pIn.fps !== undefined && pIn.fps !== null && pIn.fps !== '') {
       const fps = Number(pIn.fps);
