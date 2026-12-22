@@ -58,8 +58,22 @@ async function bootstrap() {
 
   // ── Body Parser 限制 ─────────────────────
   // verify 钩子缓存原始 body（req.rawBody），供微信支付回调验签使用（不修改既有 JSON 解析行为）
+  // CES 重排（base64 多图，16 张 ×1.5MB 约 32MB）单独放宽到 40MB；其余接口维持 10MB。
+  // 必须注册在全局 json 之前：Express 对已解析的 req._body 会跳过后续解析器。
+  // 此时尚未 app.setGlobalPrefix('api')，故路径带 /api 前缀。
+  app.use('/api/ces/ai/rerank', json({ limit: '40mb' }));
   app.use(json({ limit: '10mb', verify: (req: any, _res, buf) => { req.rawBody = buf; } }));
   app.use(urlencoded({ limit: '10mb', extended: true }));
+  // body 超过上限（如 rerank >40MB）时返回 JSON 413，而不是 Express 默认的 HTML 错误页（客户端按 4xx JSON 处理）
+  app.use((err: any, req: any, res: any, next: any) => {
+    if (err?.type === 'entity.too.large') {
+      const path = String(req?.originalUrl || req?.url || '').split('?')[0];
+      const limit = path === '/api/ces/ai/rerank' ? '40MB' : '10MB';
+      res.status(413).json({ error: { code: 'PAYLOAD_TOO_LARGE', message: `请求体过大（上限 ${limit}）` } });
+      return;
+    }
+    next(err);
+  });
 
   // ── 关闭 Express 指纹，减少攻击面 ─────────
   app.getHttpAdapter().getInstance().disable('x-powered-by');

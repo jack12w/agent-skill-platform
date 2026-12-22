@@ -15,6 +15,12 @@ function deviceRatePerMin(): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 300;
 }
 
+/** 重排每设备每分钟上限（可失败降级，单独限流避免拖慢回复/烧上游 token） */
+function rerankRatePerMin(): number {
+  const n = Number(process.env.CES_RERANK_RATE_PER_MIN || 60);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 60;
+}
+
 function upstreamConfig(provider: string): { base: string; key: string } {
   const p = String(provider || '').trim().toLowerCase();
   const prefix = 'LLM_UPSTREAM_' + p.toUpperCase().replace(/[^A-Z0-9]/g, '_');
@@ -38,6 +44,9 @@ const PROVIDER_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 const MODELS_CACHE_TTL_MS = 300_000;
 
 export type UpstreamModelItem = { id: string; owned_by?: string; name?: string };
+
+/** 网关支持的模型类型（与 ces_ai_prices.kind 的 CHECK 约束一致） */
+type GatewayKind = 'chat' | 'embedding' | 'search' | 'asr' | 'rerank';
 
 /** 不支持 GET /models 或密钥不可用时的常用预设（仅给人选，不参与鉴权） */
 const UPSTREAM_MODEL_PRESETS: Record<string, UpstreamModelItem[]> = {
@@ -206,13 +215,14 @@ export class CesAiService {
     };
   }
 
-  private checkRate(deviceId: string): void {
+  private checkRate(deviceId: string, limitOverride?: number, bucketPrefix = ''): void {
     const now = Date.now();
-    const limit = deviceRatePerMin();
-    let b = this.buckets.get(deviceId);
+    const limit = limitOverride ?? deviceRatePerMin();
+    const key = bucketPrefix ? `${bucketPrefix}:${deviceId}` : deviceId;
+    let b = this.buckets.get(key);
     if (!b || now >= b.resetAt) {
       b = { count: 0, resetAt: now + 60_000 };
-      this.buckets.set(deviceId, b);
+      this.buckets.set(key, b);
       if (this.buckets.size > 5000) {
         for (const [k, v] of this.buckets) if (now >= v.resetAt) this.buckets.delete(k);
       }
@@ -270,7 +280,7 @@ export class CesAiService {
     this.breakers.delete(routeId);
   }
 
-  private async resolveModel(modelRaw: unknown, expectKind: 'chat' | 'embedding' | 'search' | 'asr'): Promise<{
+  private async resolveModel(modelRaw: unknown, expectKind: GatewayKind): Promise<{
     price: PriceRow;
     routes: GatewayRoute[];
   }> {
@@ -305,7 +315,7 @@ export class CesAiService {
    *   - 百炼 OpenAI 兼容（chat / 普通向量）：{origin}/compatible-mode/v1/{chat/completions|embeddings}
    * 已有完整路径的原样保留（兼容自定义代理地址）。
    */
-  private buildUrl(route: GatewayRoute, kind: 'chat' | 'embedding' | 'search' | 'asr', protocol: string): string {
+  private buildUrl(route: GatewayRoute, kind: GatewayKind, protocol: string): string {
     const raw = String(route.endpoint_url || '').replace(/\/+$/, '');
     // 只有域名，或只有 /v1 | /api/v1 | /compatible-mode/v1 的 Base URL（group1 为 origin）
     const baseMatch = /^(https?:\/\/[^/]+?)(?:\/(?:api|compatible-mode)\/v1|\/v1)?$/i.exec(raw);
@@ -338,13 +348,21 @@ export class CesAiService {
       if (origin) return `${origin}/api/v1/services/audio/asr/transcription`;
       return raw;
     }
+    if (kind === 'rerank') {
+      // DashScope 原生 text-rerank：完整地址原样使用；只填 Base URL 时补全原生路径
+      if (/\/services\/rerank\/text-rerank\/text-rerank$/i.test(raw)) return raw;
+      if (/\/api\/v1\/services\/rerank\/text-rerank$/i.test(raw)) return `${raw}/text-rerank`;
+      if (/\/api\/v1\/services\/rerank$/i.test(raw)) return `${raw}/text-rerank/text-rerank`;
+      if (origin) return `${origin}/api/v1/services/rerank/text-rerank/text-rerank`;
+      return raw;
+    }
     // 搜索：endpoint_url 原样使用（各搜索协议路径不统一）
     return raw;
   }
 
   private buildHeaders(
     route: GatewayRoute,
-    kind: 'chat' | 'embedding' | 'search' | 'asr',
+    kind: GatewayKind,
     protocol: string,
   ): Record<string, string> {
     const h: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -438,7 +456,7 @@ export class CesAiService {
   private async callWithFailover(
     price: PriceRow,
     routes: GatewayRoute[],
-    kind: 'chat' | 'embedding' | 'search' | 'asr',
+    kind: GatewayKind,
     kindLabel: string,
     attempt: (route: GatewayRoute, protocol: string) => Promise<{
       ok: boolean;
@@ -559,7 +577,7 @@ export class CesAiService {
   private async recordFailureUsage(
     auth: { userId?: string; deviceId?: string },
     price: PriceRow,
-    kind: 'chat' | 'embedding' | 'search' | 'asr',
+    kind: GatewayKind,
     errorCode: string,
     reqId: string,
     routeId?: number | null,
@@ -788,6 +806,178 @@ export class CesAiService {
       status: 'ok',
       requestId: reqId,
     });
+    return data;
+  }
+
+  /**
+   * POST /api/ces/ai/rerank —— 重排（DashScope 原生 text-rerank）
+   *   - 仅允许 kind=rerank 且 enabled 的模型，其余 400 MODEL_NOT_ALLOWED；
+   *   - qwen3-vl-rerank（protocol=dashscope_vl_rerank）支持图片/视频作为文档；
+   *   - 按 usage.total_tokens 扣钱包（图文同价时无需拆分；上游有 image_tokens 明细则拆分记账）；
+   *   - 失败不重试（主备路由切换沿用既有机制），错误返回 JSON，不挂起。
+   */
+  async rerank(headers: Record<string, any>, body: any) {
+    const auth = await this.authOrFail(headers);
+    this.checkRate(auth.deviceId, rerankRatePerMin(), 'rerank');
+    // 全局兜底（单进程内存桶；扩容多实例前需改 Redis 计数）
+    this.checkRate('__global__', 500, 'rerank-global');
+    const t0 = Date.now();
+    const reqId = randomUUID();
+    const b = body || {};
+
+    // 1) 模型白名单
+    const model = String(b.model || '').trim();
+    if (!model) fail(400, 'MODEL_NOT_ALLOWED', '缺少 model 参数');
+    const price = await this.ces.getPrice(model, false);
+    if (!price) fail(400, 'MODEL_NOT_ALLOWED', `模型 ${model} 未在平台模型表中配置`);
+    if (price.kind !== 'rerank' || !price.enabled) {
+      fail(400, 'MODEL_NOT_ALLOWED', `模型 ${model} 不是可用的重排模型`);
+    }
+    const { routes } = await this.resolveModel(model, 'rerank');
+    const isVl = price.protocol === 'dashscope_vl_rerank';
+
+    // 2) 参数校验 + 白名单清洗（未声明的字段不透传）
+    const inp = b.input && typeof b.input === 'object' ? b.input : {};
+    let cleanQuery: any = null;
+    if (typeof inp.query === 'string' && inp.query.trim()) {
+      cleanQuery = inp.query.trim();
+    } else if (isVl && inp.query && typeof inp.query === 'object') {
+      if (typeof inp.query.text === 'string' && inp.query.text.trim()) cleanQuery = { text: inp.query.text.trim() };
+      else if (typeof inp.query.image === 'string' && inp.query.image) cleanQuery = { image: inp.query.image };
+    }
+    if (!cleanQuery) {
+      fail(400, 'INVALID_ARGS', 'input.query 需为非空字符串（vl 模型可为 {text} 或 {image}）');
+    }
+    if (!Array.isArray(inp.documents) || inp.documents.length === 0) {
+      fail(400, 'INVALID_ARGS', 'input.documents 需为非空数组');
+    }
+    if (inp.documents.length > 100) {
+      fail(400, 'INVALID_ARGS', `文档数超限：最多 100 条（当前 ${inp.documents.length}）`);
+    }
+    let imageCount = 0;
+    let videoCount = 0;
+    const cleanDocs: any[] = [];
+    for (const d of inp.documents) {
+      if (typeof d === 'string') {
+        if (!d.trim()) fail(400, 'INVALID_ARGS', 'documents 不能包含空字符串');
+        cleanDocs.push(d);
+      } else if (d && typeof d === 'object' && typeof (d as any).text === 'string') {
+        cleanDocs.push({ text: (d as any).text });
+      } else if (d && typeof d === 'object' && typeof (d as any).image === 'string') {
+        if (!isVl) fail(400, 'INVALID_ARGS', '当前重排模型不支持图片文档（需 dashscope_vl_rerank 协议）');
+        imageCount += 1;
+        cleanDocs.push({ image: (d as any).image });
+      } else if (d && typeof d === 'object' && typeof (d as any).video === 'string') {
+        if (!isVl) fail(400, 'INVALID_ARGS', '当前重排模型不支持视频文档（需 dashscope_vl_rerank 协议）');
+        if (!/^https?:\/\//i.test((d as any).video)) {
+          fail(400, 'INVALID_ARGS', '视频文档必须是公网 http(s) URL');
+        }
+        videoCount += 1;
+        cleanDocs.push({ video: (d as any).video });
+      } else {
+        fail(400, 'INVALID_ARGS', 'documents 元素只能是字符串或 {text}/{image}/{video}');
+      }
+    }
+    if (imageCount > 40) fail(400, 'INVALID_ARGS', `图片文档超限：最多 40 条（当前 ${imageCount}）`);
+    if (videoCount > 4) fail(400, 'INVALID_ARGS', `视频文档超限：最多 4 条（当前 ${videoCount}）`);
+
+    const pIn = b.parameters && typeof b.parameters === 'object' ? b.parameters : {};
+    const topRaw =
+      pIn.top_n === undefined || pIn.top_n === null || pIn.top_n === ''
+        ? cleanDocs.length
+        : Number(pIn.top_n);
+    if (!Number.isInteger(topRaw) || topRaw < 1 || topRaw > cleanDocs.length) {
+      fail(400, 'INVALID_ARGS', `parameters.top_n 需为 1–${cleanDocs.length} 的整数`);
+    }
+    const parameters: Record<string, any> = {
+      top_n: topRaw,
+      return_documents: pIn.return_documents === true,
+    };
+    if (typeof pIn.instruct === 'string' && pIn.instruct.trim()) {
+      parameters.instruct = pIn.instruct.trim().slice(0, 2000);
+    }
+    if (videoCount > 0 && pIn.fps !== undefined && pIn.fps !== null && pIn.fps !== '') {
+      const fps = Number(pIn.fps);
+      if (!Number.isFinite(fps) || fps <= 0 || fps > 5) {
+        fail(400, 'INVALID_ARGS', 'parameters.fps 需在 (0, 5] 之间');
+      }
+      parameters.fps = fps;
+    }
+
+    // 3) 上游调用（同路由不重试；主备路由切换由 callWithFailover 负责）
+    let result: { data: any; route: GatewayRoute; protocol: string };
+    try {
+      result = (await this.callWithFailover(price, routes, 'rerank', '重排模型', async (route, protocol) => {
+        const payload = {
+          model: route.upstream_model || price.upstream_model || price.model,
+          input: { query: cleanQuery, documents: cleanDocs },
+          parameters,
+        };
+        return this.attemptRoute(
+          route,
+          this.buildUrl(route, 'rerank', protocol),
+          'POST',
+          this.buildHeaders(route, 'rerank', protocol),
+          payload,
+        );
+      })) as any;
+    } catch (e: any) {
+      const f = e?.final || { status: 502, code: 'UPSTREAM_ERROR', message: '重排模型调用失败' };
+      // 上游 429 → 429 RATE_LIMITED；上游 400（参数/文档超长等）→ 400 INVALID_ARGS
+      // 仅本接口映射，不改共享 classifyFailure 口径
+      const mapped =
+        f.code === 'UPSTREAM_HTTP_429'
+          ? { ...f, status: 429, code: 'RATE_LIMITED', message: '重排上游限流，请稍后重试' }
+          : f.code === 'UPSTREAM_HTTP_400'
+            ? { ...f, status: 400, code: 'INVALID_ARGS', message: f.message || '重排请求被上游拒绝' }
+            : f;
+      const rid = e?.route?.id ?? null;
+      await this.recordFailureUsage(auth, price, 'rerank', String(mapped.code || 'UPSTREAM_ERROR'), reqId, rid);
+      this.logger.warn(
+        `rerank failed model=${price.model} code=${mapped.code} docs=${cleanDocs.length} hasImage=${imageCount > 0}`,
+      );
+      fail(mapped.status || 502, mapped.code || 'UPSTREAM_ERROR', mapped.message || '重排模型调用失败');
+    }
+
+    // 4) 响应形状校验：拿不到 results 视为上游异常，不扣费
+    const data = result.data || {};
+    const results = Array.isArray(data?.output?.results)
+      ? data.output.results
+      : Array.isArray(data?.results)
+        ? data.results
+        : null;
+    if (!results) {
+      await this.recordFailureUsage(auth, price, 'rerank', 'UPSTREAM_BAD_RESPONSE', reqId, result.route.id);
+      fail(502, 'UPSTREAM_BAD_RESPONSE', '重排上游响应缺少 output.results');
+    }
+
+    // 5) 记账：total_tokens 拆图文（上游返回 image_tokens 明细则拆分；图文同价时金额一致）
+    const u = data.usage && typeof data.usage === 'object' ? data.usage : {};
+    const total = intOf(u.total_tokens) || intOf(u.input_tokens);
+    const details =
+      u.input_tokens_details && typeof u.input_tokens_details === 'object' ? u.input_tokens_details : null;
+    const imageTokens = Math.min(total, intOf(details?.image_tokens) || intOf(u.image_tokens));
+    const cost = await this.ces.recordUsage({
+      userId: auth.userId,
+      deviceId: auth.deviceId,
+      kind: 'rerank',
+      model: price.model,
+      promptTokens: Math.max(0, total - imageTokens),
+      cacheHitTokens: 0,
+      completionTokens: 0,
+      totalTokens: total,
+      inputPrice: price.input_price_per_1m,
+      outputPrice: 0,
+      imageTokens,
+      imagePrice: price.price_in_image_per_1m,
+      routeId: result.route.id,
+      status: 'ok',
+      requestId: reqId,
+    });
+    // 日志脱敏：只记数量/耗时/token，绝不打印 query 正文与 base64
+    this.logger.log(
+      `rerank ok model=${price.model} docs=${cleanDocs.length} images=${imageCount} tokens=${total} cost=${cost} ms=${Date.now() - t0}`,
+    );
     return data;
   }
 
@@ -1040,7 +1230,7 @@ export class CesAiService {
     if (!model) fail(400, 'INVALID_REQUEST', '缺少 model 参数');
     const price = await this.ces.getPrice(model, false);
     if (!price) fail(404, 'NO_MODEL', `模型 ${model} 未在平台模型表中配置`);
-    const kind = price.kind as 'chat' | 'embedding' | 'search' | 'asr';
+    const kind = price.kind as GatewayKind;
     const protocol =
       kind === 'search'
         ? price.protocol || 'bocha'
@@ -1048,8 +1238,19 @@ export class CesAiService {
           ? price.protocol || 'openai'
           : kind === 'asr'
             ? 'dashscope_asr_async'
-            : 'openai';
-    const kindLabel = kind === 'chat' ? '上游模型' : kind === 'embedding' ? '上游向量模型' : kind === 'search' ? '上游搜索模型' : '上游语音转文字模型';
+            : kind === 'rerank'
+              ? price.protocol || 'dashscope_rerank'
+              : 'openai';
+    const kindLabel =
+      kind === 'chat'
+        ? '上游模型'
+        : kind === 'embedding'
+          ? '上游向量模型'
+          : kind === 'search'
+            ? '上游搜索模型'
+            : kind === 'rerank'
+              ? '上游重排模型'
+              : '上游语音转文字模型';
     const env = price.provider && price.provider !== 'custom' ? upstreamConfig(price.provider) : { base: '', key: '' };
     const routes: GatewayRoute[] = (await this.ces.getGatewayRoutes(model))
       .map((r) => ({
@@ -1143,6 +1344,23 @@ export class CesAiService {
         } else if (kind === 'search') {
           requestUrl = this.buildUrl(probeRoute, 'search', protocol);
           res = await this.searchUpstream(price, probeRoute, protocol, 'ping', 1);
+        } else if (kind === 'rerank') {
+          const payload = {
+            model: upstreamModel,
+            input: { query: 'ping', documents: ['ping'] },
+            parameters: { top_n: 1, return_documents: false },
+          };
+          requestUrl = this.buildUrl(probeRoute, 'rerank', protocol);
+          res = await this.attemptRoute(
+            probeRoute,
+            requestUrl,
+            'POST',
+            this.buildHeaders(probeRoute, 'rerank', protocol),
+            payload,
+          );
+          if (res.ok && !Array.isArray(res.json?.output?.results)) {
+            res = { ok: false, status: res.status, errMsg: '上游响应缺少 output.results（可能不是重排接口）' };
+          }
         } else {
           const hdrs = this.buildHeaders(probeRoute, 'asr', protocol);
           hdrs['X-DashScope-Async'] = 'enable';

@@ -20,6 +20,7 @@ import { CesService } from './ces.service';
  *   POST /api/ces/device/check          设备授权/订阅/用量检查（始终 200，看 body.valid）
  *   POST /api/ces/ai/chat/completions   OpenAI 兼容对话，走平台上游 key，按 token 记账
  *   POST /api/ces/ai/embeddings         OpenAI 兼容向量
+ *   POST /api/ces/ai/rerank             重排模型网关（DashScope 原生 text-rerank，按 token 计费）
  *   POST /api/ces/ai/search             搜索模型网关（按次计费）
  *   POST /api/ces/ai/read               搜索模型正文阅读（可选，按次计费）
  *   GET  /api/ces/ai/me                 本设备归属客户的用量摘要 + 当前模型清单/价格表
@@ -61,6 +62,13 @@ export class CesController {
   @Header('Cache-Control', 'no-store')
   asr(@Req() req: Request, @Body() body: any) {
     return this.ai.asr(req.headers as Record<string, any>, body || {});
+  }
+
+  @Post('ai/rerank')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  rerank(@Req() req: Request, @Body() body: any) {
+    return this.ai.rerank(req.headers as Record<string, any>, body || {});
   }
 
   @Post('ai/search')

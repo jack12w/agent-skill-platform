@@ -65,7 +65,7 @@ type WalletLedgerItem = {
   created_at: string | null;
 };
 
-type ModelKind = 'chat' | 'embedding' | 'search' | 'asr';
+type ModelKind = 'chat' | 'embedding' | 'search' | 'asr' | 'rerank';
 
 type RouteRow = {
   id?: number;
@@ -168,12 +168,18 @@ const EMBEDDING_PROTOCOLS = [
 ];
 const ASR_PROTOCOL = 'dashscope_asr_async';
 const MULTIMODAL_PROTOCOL = 'dashscope_multimodal';
+const RERANK_VL_PROTOCOL = 'dashscope_vl_rerank';
+const RERANK_PROTOCOLS = [
+  { id: RERANK_VL_PROTOCOL, label: '百炼 VL 重排（支持图片/视频文档）' },
+  { id: 'dashscope_rerank', label: '百炼文本重排' },
+];
 
 function kindLabel(kind: string): string {
   if (kind === 'chat') return '文本对话';
   if (kind === 'embedding') return '向量';
   if (kind === 'search') return '搜索';
   if (kind === 'asr') return '语音转文字';
+  if (kind === 'rerank') return '重排';
   return kind || '—';
 }
 
@@ -192,7 +198,7 @@ function emptyRoute(kind: ModelKind, protocol: string, priority: number): RouteF
     upstream_model: '',
     api_key: '',
     auth_type: defaultAuth(protocol, kind),
-    timeout_sec: '60',
+    timeout_sec: kind === 'rerank' ? '10' : '60',
   };
 }
 
@@ -293,6 +299,7 @@ const EMPTY_FORM: PriceForm = {
 function defaultProtocolFor(kind: ModelKind): string {
   if (kind === 'search') return 'bocha';
   if (kind === 'asr') return ASR_PROTOCOL;
+  if (kind === 'rerank') return RERANK_VL_PROTOCOL;
   return 'openai';
 }
 
@@ -601,9 +608,11 @@ export default function CesAiPanel() {
           ? form.protocol
           : form.kind === 'embedding'
             ? form.protocol
-            : form.kind === 'asr'
-              ? ASR_PROTOCOL
-              : 'openai';
+            : form.kind === 'rerank'
+              ? form.protocol || RERANK_VL_PROTOCOL
+              : form.kind === 'asr'
+                ? ASR_PROTOCOL
+                : 'openai';
       const payload: any = {
         model: form.model.trim(),
         kind: form.kind,
@@ -612,7 +621,8 @@ export default function CesAiPanel() {
         input_price_per_1m: form.kind === 'search' ? 0 : Number(form.input_price_per_1m),
         output_price_per_1m: form.kind === 'chat' || form.kind === 'asr' ? Number(form.output_price_per_1m) : 0,
         price_in_image_per_1m:
-          form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL
+          (form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL) ||
+          (form.kind === 'rerank' && form.protocol === RERANK_VL_PROTOCOL)
             ? Number(form.price_in_image_per_1m)
             : 0,
         price_per_call: form.kind === 'search' ? Number(form.price_per_call) : 0,
@@ -932,7 +942,7 @@ export default function CesAiPanel() {
                         {p.is_default && <span className="ml-2 px-1 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px]">默认</span>}
                       </td>
                       <td className="px-4 py-3">
-                        <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${p.kind === 'chat' ? 'bg-brand-50 text-brand-700' : p.kind === 'embedding' ? 'bg-indigo-50 text-indigo-700' : 'bg-amber-50 text-amber-700'}`}>
+                        <span className={`px-1.5 py-0.5 rounded text-[11px] font-medium ${p.kind === 'chat' ? 'bg-brand-50 text-brand-700' : p.kind === 'embedding' ? 'bg-indigo-50 text-indigo-700' : p.kind === 'rerank' ? 'bg-purple-50 text-purple-700' : 'bg-amber-50 text-amber-700'}`}>
                           {kindLabel(p.kind)}
                         </span>
                       </td>
@@ -946,9 +956,10 @@ export default function CesAiPanel() {
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-neutral-800">
                         {p.kind === 'search' ? '—' : `¥${Number(p.input_price_per_1m).toFixed(2)}`}
-                        {p.kind === 'embedding' && p.protocol === MULTIMODAL_PROTOCOL && (
+                        {(p.kind === 'embedding' && p.protocol === MULTIMODAL_PROTOCOL) ||
+                        (p.kind === 'rerank' && p.protocol === RERANK_VL_PROTOCOL) ? (
                           <div className="text-[10px] text-neutral-400">图 ¥{Number(p.price_in_image_per_1m || 0).toFixed(2)}</div>
-                        )}
+                        ) : null}
                       </td>
                       <td className="px-4 py-3 text-right text-xs text-neutral-800">
                         {p.kind === 'chat' || p.kind === 'asr' ? `¥${Number(p.output_price_per_1m).toFixed(2)}` : '—'}
@@ -1188,7 +1199,12 @@ export default function CesAiPanel() {
                         ...form,
                         kind,
                         protocol,
-                        routes: form.routes.map((r) => ({ ...r, auth_type: defaultAuth(protocol, kind) })),
+                        routes: form.routes.map((r) => ({
+                          ...r,
+                          auth_type: defaultAuth(protocol, kind),
+                          // 重排上游建议超时 10 秒：把未改过的默认 60 一起带过去
+                          ...(kind === 'rerank' && r.timeout_sec === '60' ? { timeout_sec: '10' } : {}),
+                        })),
                       });
                     }}
                     className="w-full h-9 px-2 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
@@ -1197,6 +1213,7 @@ export default function CesAiPanel() {
                     <option value="embedding">向量（embedding）</option>
                     <option value="search">搜索（search）</option>
                     <option value="asr">语音转文字（asr）</option>
+                    <option value="rerank">重排（rerank）</option>
                   </select>
                 </div>
               </div>
@@ -1241,6 +1258,26 @@ export default function CesAiPanel() {
                 </div>
               )}
 
+              {form.kind === 'rerank' && (
+                <div>
+                  <label className="block text-[11px] text-neutral-500 mb-1">重排接口协议（接口 URL 在下方自行填写）</label>
+                  <select
+                    value={form.protocol}
+                    onChange={(e) => {
+                      const protocol = e.target.value;
+                      setForm({
+                        ...form,
+                        protocol,
+                        routes: form.routes.map((r) => ({ ...r, auth_type: defaultAuth(protocol, form.kind) })),
+                      });
+                    }}
+                    className="w-full h-9 px-2 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
+                  >
+                    {RERANK_PROTOCOLS.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+                  </select>
+                </div>
+              )}
+
               {form.kind === 'asr' && (
                 <div className="text-[11px] text-neutral-500 bg-neutral-50 border border-neutral-200 rounded-lg px-3 py-2">
                   语音转文字固定使用阿里云百炼异步录音文件识别协议：先在下方填「提交任务」完整 URL（如 .../api/v1/services/audio/asr/transcription），
@@ -1263,7 +1300,8 @@ export default function CesAiPanel() {
                   <>
                     <div>
                       <label className="block text-[11px] text-neutral-500 mb-1">
-                        {form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL
+                        {(form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL) ||
+                        (form.kind === 'rerank' && form.protocol === RERANK_VL_PROTOCOL)
                           ? '文本输入单价（元 / 百万 token）'
                           : '输入单价（元 / 百万 token）'}
                       </label>
@@ -1274,7 +1312,8 @@ export default function CesAiPanel() {
                         className="w-full h-9 px-3 rounded-lg border border-neutral-200 text-sm focus:border-brand-400 focus:outline-none"
                       />
                     </div>
-                    {form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL && (
+                    {((form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL) ||
+                      (form.kind === 'rerank' && form.protocol === RERANK_VL_PROTOCOL)) && (
                       <div>
                         <label className="block text-[11px] text-neutral-500 mb-1">图片输入单价（元 / 百万 token）</label>
                         <input
@@ -1321,7 +1360,9 @@ export default function CesAiPanel() {
                         ? '填完整搜索接口 URL（可自定义/代理地址）；超时、5xx、429、401 时自动切换下一条备用接口。'
                         : form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL
                           ? '填完整接口地址（如 https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding）；只填 Base URL（…/api/v1 或 …/compatible-mode/v1）时系统自动补全原生路径；主接口失败自动切备用。'
-                          : form.kind === 'asr'
+                          : form.kind === 'rerank'
+                            ? '填完整接口地址（如 https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank）；只填 Base URL（…/api/v1）时系统自动补全原生路径；建议超时 10 秒；主接口失败自动切备用。'
+                            : form.kind === 'asr'
                             ? '填提交任务完整接口地址（如 https://dashscope.aliyuncs.com/api/v1/services/audio/asr/transcription）；只填 Base URL（…/api/v1）时系统自动补全；主接口失败自动切备用。'
                             : '填 Base URL（如 https://api.deepseek.com/v1，百炼用 https://{业务空间}.cn-beijing.maas.aliyuncs.com/compatible-mode/v1），系统自动拼接 /chat/completions 或 /embeddings；百炼填成 …/api/v1 也会自动改为 compatible-mode/v1；主接口失败自动切备用。'}
                     </div>
@@ -1382,7 +1423,9 @@ export default function CesAiPanel() {
                                 ? 'https://api.bochaai.com/v1/web-search'
                                 : form.kind === 'embedding' && form.protocol === MULTIMODAL_PROTOCOL
                                   ? 'https://dashscope.aliyuncs.com/api/v1/services/embeddings/multimodal-embedding/multimodal-embedding'
-                                  : form.kind === 'asr'
+                                  : form.kind === 'rerank'
+                                    ? 'https://{WorkspaceId}.cn-beijing.maas.aliyuncs.com/api/v1/services/rerank/text-rerank/text-rerank'
+                                    : form.kind === 'asr'
                                     ? 'https://dashscope.aliyuncs.com/api/v1/services/audio/asr/transcription'
                                     : 'https://api.deepseek.com/v1'
                             }

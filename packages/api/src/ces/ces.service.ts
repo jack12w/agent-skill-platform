@@ -75,7 +75,7 @@ export type DeviceAuthResult = {
   extra?: Record<string, any>;
 };
 
-export type ModelKind = 'chat' | 'embedding' | 'search' | 'asr';
+export type ModelKind = 'chat' | 'embedding' | 'search' | 'asr' | 'rerank';
 export type SearchProtocol = 'bocha' | 'tavily' | 'serper' | 'brave' | 'exa';
 
 export type RouteView = {
@@ -130,7 +130,9 @@ const SEARCH_PROTOCOLS = new Set(['bocha', 'tavily', 'serper', 'brave', 'exa']);
 const MULTIMODAL_PROTOCOL = 'dashscope_multimodal';
 /** 语音转文字（DashScope 异步录音文件识别） */
 const ASR_PROTOCOL = 'dashscope_asr_async';
-const ALL_PROTOCOLS = new Set(['openai', MULTIMODAL_PROTOCOL, ASR_PROTOCOL, ...SEARCH_PROTOCOLS]);
+/** 重排（DashScope 原生 text-rerank；dashscope_vl_rerank 支持图片/视频作为文档） */
+const RERANK_PROTOCOLS = new Set(['dashscope_vl_rerank', 'dashscope_rerank']);
+const ALL_PROTOCOLS = new Set(['openai', MULTIMODAL_PROTOCOL, ASR_PROTOCOL, ...RERANK_PROTOCOLS, ...SEARCH_PROTOCOLS]);
 const AUTH_TYPES = new Set(['bearer', 'x-api-key', 'body', 'none']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DEFAULT_LEGACY_BASE: Record<string, string> = {
@@ -272,7 +274,7 @@ export class CesService {
       model: r.model,
       kind: r.kind,
       provider: r.provider,
-      protocol: r.protocol || (r.kind === 'search' ? 'bocha' : 'openai'),
+      protocol: r.protocol || (r.kind === 'search' ? 'bocha' : r.kind === 'rerank' ? 'dashscope_rerank' : 'openai'),
       upstream_model: r.upstream_model ?? null,
       input_price_per_1m: num(r.input_price_per_1m),
       output_price_per_1m: num(r.output_price_per_1m),
@@ -374,8 +376,8 @@ export class CesService {
     }
     if (!partial || has('kind')) {
       const kind = String(body?.kind ?? '').trim();
-      if (kind !== 'chat' && kind !== 'embedding' && kind !== 'search' && kind !== 'asr') {
-        throw new BadRequestException({ code: 'INVALID_KIND', message: '类型只能是 chat / embedding / search / asr' });
+      if (kind !== 'chat' && kind !== 'embedding' && kind !== 'search' && kind !== 'asr' && kind !== 'rerank') {
+        throw new BadRequestException({ code: 'INVALID_KIND', message: '类型只能是 chat / embedding / search / asr / rerank' });
       }
       out.kind = kind as ModelKind;
     }
@@ -392,7 +394,7 @@ export class CesService {
       if (protocol && !ALL_PROTOCOLS.has(protocol)) {
         throw new BadRequestException({
           code: 'INVALID_PROTOCOL',
-          message: '协议只支持 openai / dashscope_multimodal / dashscope_asr_async（对话/向量/语音转文字）或 bocha/tavily/serper/brave/exa（搜索）',
+          message: '协议只支持 openai / dashscope_multimodal / dashscope_asr_async（对话/向量/语音转文字）、dashscope_vl_rerank / dashscope_rerank（重排）或 bocha/tavily/serper/brave/exa（搜索）',
         });
       }
       out.protocol = protocol || 'openai';
@@ -433,6 +435,14 @@ export class CesService {
       throw new BadRequestException({
         code: 'INVALID_PROTOCOL',
         message: '向量模型协议只支持 openai（普通向量）或 dashscope_multimodal（多模态融合向量）',
+      });
+    }
+    if (kind === 'rerank') {
+      if (!raw) return 'dashscope_rerank';
+      if (RERANK_PROTOCOLS.has(raw)) return raw;
+      throw new BadRequestException({
+        code: 'INVALID_PROTOCOL',
+        message: '重排模型协议只支持 dashscope_vl_rerank（图文/视频）或 dashscope_rerank（纯文本）',
       });
     }
     if (kind === 'asr') return ASR_PROTOCOL;
@@ -595,6 +605,10 @@ export class CesService {
     } else if (kind === 'asr') {
       v.price_per_call = 0;
       v.price_in_image_per_1m = 0;
+    } else if (kind === 'rerank') {
+      // 重排无生成输出、不按次计费；图片 token 单独计价（dashscope_vl_rerank），保留 price_in_image_per_1m
+      v.output_price_per_1m = 0;
+      v.price_per_call = 0;
     } else {
       v.price_per_call = 0;
       v.price_in_image_per_1m = 0;
@@ -658,6 +672,10 @@ export class CesService {
     } else if (kind === 'asr') {
       v.price_per_call = 0;
       v.price_in_image_per_1m = 0;
+    } else if (kind === 'rerank') {
+      // 重排无输出价/按次价；图片单价保留（与多模态向量同口径，切协议不强制清零，避免旧价残留误用）
+      if (v.output_price_per_1m !== undefined) v.output_price_per_1m = 0;
+      v.price_per_call = 0;
     } else {
       v.price_per_call = 0;
       v.price_in_image_per_1m = 0;
@@ -813,6 +831,7 @@ export class CesService {
       default_embedding_model: pickDefault('embedding'),
       default_search_model: pickDefault('search'),
       default_asr_model: pickDefault('asr'),
+      default_rerank_model: pickDefault('rerank'),
       default_model: pickDefault('chat'),
     };
   }
@@ -1136,7 +1155,7 @@ export class CesService {
   async recordUsage(entry: {
     userId: string;
     deviceId: string;
-    kind: 'chat' | 'embedding' | 'search' | 'asr';
+    kind: 'chat' | 'embedding' | 'search' | 'asr' | 'rerank';
     model: string;
     promptTokens: number;
     cacheHitTokens: number;
