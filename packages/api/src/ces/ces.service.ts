@@ -62,6 +62,8 @@ export type DeviceAuthResult = {
   /** 仅 ok=true 时存在 */
   userId?: string;
   deviceId?: string;
+  /** plugin_devices.id：设备行主键，心跳序号按它计数（见 migrations/0055） */
+  deviceRowId?: string;
   pluginId?: string;
   plugin?: { slug: string; name: string };
   subscription?: any;
@@ -241,6 +243,7 @@ export class CesService {
       ok: true,
       userId: d.user_id,
       deviceId: d.device_id,
+      deviceRowId: d.id,
       pluginId: d.plugin_id,
       plugin: { slug: d.plugin_slug, name: d.plugin_name },
       subscription: sub,
@@ -878,12 +881,31 @@ export class CesService {
       this.listPrices(true),
       this.walletSnapshot(auth.userId),
     ]);
+    // 心跳序号 + 服务器时间锚（migrations/0055）：
+    //   - 单语句原子自增，序号与时间同取 DB 时钟（多实例 / NTP 微调不会出现时间锚倒退）；
+    //   - 按 plugin_devices.id 计数：同机多账号各计各的，token 轮换/软删复用同一行不重置；
+    //   - 仅校验成功分支写，失败回执（REAUTH / SUBSCRIPTION_EXPIRED / WRONG_PLUGIN）不走这里；
+    //   - 取不到计数行时 fail-closed 抛错，绝不回落到 0（否则客户端静默忽略，防重放形同虚设）。
+    if (!auth.deviceRowId) throw new Error('device heartbeat counter unavailable: missing device row id');
+    const hb: any[] = await this.dataSource.query(
+      `INSERT INTO ces_device_heartbeat (device_row_id, heartbeat_seq, last_heartbeat_at)
+       VALUES ($1, 1, now())
+       ON CONFLICT (device_row_id) DO UPDATE
+         SET heartbeat_seq = ces_device_heartbeat.heartbeat_seq + 1,
+             last_heartbeat_at = now()
+       RETURNING heartbeat_seq, (extract(epoch FROM now()))::bigint AS server_time_ts`,
+      [auth.deviceRowId],
+    );
+    if (!hb[0]) throw new Error('device heartbeat counter unavailable');
     return {
       valid: true,
       status: auth.subscription?.status ?? 'active',
       plan: auth.subscription?.plan ?? null,
       tier: isTeamTier(auth.subscription) ? 'team' : 'personal',
       expires_at: auth.expiresAt,
+      // CES 客户端契约（license.py）：顶层字段，整数 Unix 秒 + 单调递增序号
+      server_time_ts: Number(hb[0].server_time_ts),
+      heartbeat_seq: Number(hb[0].heartbeat_seq),
       plugin: auth.plugin,
       owner_user_id: auth.userId,
       owner_email: maskEmail(auth.ownerEmail),
