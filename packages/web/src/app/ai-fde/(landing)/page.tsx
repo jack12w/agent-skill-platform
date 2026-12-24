@@ -8,8 +8,9 @@ import { COURSES, FAQS } from '../data';
  * AI FDE 落地页。
  *
  * 页面结构是一条漏斗，不是两个并列板块：
- *   S1 双轨分流（免费学 / 付费做）→ S2 四堂工具卡 → S2.5「学完还是不行」的付费出口
- *   → S3 FDE 派驻交付（不接的单 → 案例 → 诊断门票 + L1/L2/L3 + 交付机制 + FAQ + 预约表单）
+ *   S1 双轨分流（免费学 / 付费做）+ 首屏可核对数字条 → S1.5 痛点区（能解决什么）
+ *   → S2 四堂工具卡 → S2.5「学完还是不行」的付费出口
+ *   → S3 FDE 派驻交付（四步法 → 不接的单 → 案例（带可核对结果数字）→ 诊断门票 + L1/L2/L3 + 交付机制 + FAQ + 预约表单 / 需求单）
  *   → S4 自己学 vs 找人做 对照表
  *
  * 口径约束（2026-12-02 定）：
@@ -18,6 +19,8 @@ import { COURSES, FAQS } from '../data';
  *      不写 orders、不碰 0047 团队订阅门禁。
  *   3) 四堂课均已上线（live=true）；后续若新增未产出课程，live=false 仍走「内容准备中 + 开课提醒我」，不挂灰色「即将开放」。
  *   4) 付款节奏对外只说三个里程碑：签约 50% / 测试完 30% / 正式运行 20%。
+ *   5) 案例的「结果数字」只写案例原文里能核对的事实或可数结构（3→10+ 家 / 3 段 / 3 块），
+ *      不写没统计过的百分比、增速与耗时；拿到真实指标后再替换，不许叠加推测数字。
  */
 
 const CHIP = 'inline-flex items-center px-1.5 py-0.5 rounded text-[10.5px] font-medium';
@@ -44,10 +47,22 @@ const PRICE_ITEMS = [
   ['驻场工程师', '¥12,800 起 / 月'],
 ];
 
-const CASES = [
+/**
+ * 已交付案例的「结果数字」。
+ *
+ * 口径：只写案例原文里能数出来、能核对的事实，不写没统计过的百分比或增速。
+ *   - 3 → 10+ 家：原文「原本服务大客户 3 家，升级后服务 10+ 家」
+ *   - 3 段链路：原文「自动跟进、持续跟进、公海盘活」三项连成一条循环
+ *   - 3 块能力：原文「多渠道接待识别 / 在线试衣 / 社媒效果汇总」三项接入
+ * 一旦拿到客户真实的效率指标（耗时、激活数、覆盖率），替换 value/note，别叠加推测数字。
+ */
+type CaseKpi = { value: string; label: string; note: string };
+
+const CASES: { tag: string; headline: string; kpi: CaseKpi; rows: string[][]; meta: string }[] = [
   {
     tag: '食品粮油 · 年营收 3 个亿',
     headline: '线上商城与线下餐饮系统 AI 升级，服务大客户从 3 家做到 10+ 家',
+    kpi: { value: '3 → 10+', label: '服务大客户数', note: '升级前 3 家 → 升级后 10+ 家；客户、供应商、积分兑换在同一套体系里跑' },
     rows: [
       ['卡在哪', '线上商城系统与线下餐饮系统各自为政，客户管理与供应商管理分散，积分兑换等日常动作靠人工；团队人力有限，原本只能服务 3 家大客户。'],
       ['做了什么', '对两套系统做 AI 转型升级：把客户管理、供应商管理接通，接入积分兑换系统，重复的登记、查询、跟进与兑换动作交给 AI 处理。'],
@@ -58,23 +73,70 @@ const CASES = [
   {
     tag: '食品包装 · 成熟业务团队',
     headline: '国际站全链路大循环：自动跟进、持续跟进、公海盘活',
+    kpi: { value: '3 段', label: '自动跟进循环', note: '询盘回完一轮就断档 → 自动跟进 / 持续触达 / 公海盘活 3 段连成一条循环' },
     rows: [
       ['卡在哪', '持续跟单靠人记，询盘回完一轮就断档；沉默客户沉进公海没人回捞，也说不清 AI 到底有没有在帮团队跟进、沟通到哪一步。'],
       ['做了什么', '搭国际站业务自动跟进、持续跟进、公海盘活的全链路大循环系统：按规则自动跟进与持续触达，沉默客户回到公海再激活；跟进过程与沟通记录可见，能快速看到 AI 如何帮团队跟进客户与沟通。'],
-      ['结果', '持续跟单问题解决，跟进从“靠人记”变成全链路自动循环，过程可查、可复盘。'],
+      ['结果', '跟进从「靠人记」变成 3 段自动循环：自动跟进、持续触达、公海盘活连成一条链路，跟进过程与沟通记录留痕，可查、可复盘。'],
     ],
     meta: '交付期 4 周 · L2 标准',
   },
   {
     tag: '多业务线 · 老板亲自操盘',
     headline: '多渠道客户接待与识别交给 AI，服装、社媒业务各补一块能力',
+    kpi: { value: '3 块', label: '接入业务的能力', note: '多渠道接待识别 / 在线试衣 / 社媒效果汇总，直接接进原来靠人跑的业务流程' },
     rows: [
       ['卡在哪', '老板亲自操盘多个项目，多渠道客户接待与识别占掉大量时间，本该花时间服务的是大客户；服装项目缺线上试穿体验，社媒效果数据散在各处。'],
       ['做了什么', '把多渠道客户接待与识别交给 AI；给服装项目加在线试衣系统，客户上传头像就能在线试穿；给社媒系统加多渠道效果数据汇总，让专员快速知道什么样品能成为爆款。'],
-      ['结果', '业务有更多时间服务大客户；试衣体验和社媒效果汇总直接接到业务流程里。'],
+      ['结果', '3 块能力接到业务流程里：接待识别交给 AI、在线试衣上线、社媒效果汇总可见；腾出的时间回到大客户身上。'],
     ],
     meta: '交付期 4 周 · L2 标准',
   },
+];
+
+/** 痛点区：每条问句都对应四堂课工具卡里真实存在的能力，不写没有产出的解法 */
+const PAINS: { group: string; desc: string; course: number; items: [string, string][] }[] = [
+  {
+    group: '获客 · 询盘进不来',
+    desc: '从选场景到接单，都在抢时间',
+    course: 2,
+    items: [
+      ['RFQ 来得挺多，业务员不会筛也不会报价？', '五维准入 + 打分，过了线才用三段式模板出报价'],
+      ['EDM 发了没回音，首封到底该写什么？', '首封邮件结构与跟进节点，第 2 堂工具卡直接填'],
+      ['自有域名、社媒、媒体中心都建了，线索还是散的？', '四条获客渠道的动作清单，逐项对齐'],
+      ['全站推 / AWB 都在投，说不清哪条带来询盘？', '渠道绑定与 AWB 实操写进同一张卡'],
+    ],
+  },
+  {
+    group: '转化 · 询盘变不成订单',
+    desc: '回完一轮就断档，靠人记、靠感觉',
+    course: 3,
+    items: [
+      ['询盘回完一轮就断档，跟进全靠人记？', '三追两放 + 话术库，把跟进节点写成规则'],
+      ['客户是谁、靠不靠谱，全靠业务员自己查？', '背调结论卡 + A/B/C/D 分级，先分层再回'],
+      ['PI 开得慢，报价一改就出错？', 'PI 十二字段表单，改价只改一处'],
+      ['不同客户一套话术，回复策略全凭感觉？', '回复策略四段 + 话术库按分层调用'],
+    ],
+  },
+  {
+    group: '经营 · 说不清生意卡在哪',
+    desc: '资料散、漏斗断、报表靠人导',
+    course: 4,
+    items: [
+      ['企业资料、报价、物流、售后规则散在各人电脑里？', '第 1 堂 8 张基础表，填完就是企业知识库'],
+      ['访客、询盘、订单，到底哪一段漏得最多？', '漏斗体检表六段转化率 + 断点高亮'],
+      ['客户谁活跃谁沉睡，说不清楚？', '客户分层 + 最近成交日期自动判定'],
+      ['每周要花一天导数据做报表？', '本周诊断单自动带入断点，直接给下一步动作'],
+    ],
+  },
+];
+
+/** FDE 四步法：从本页已有的服务项推出来，不引入页面不存在的交付承诺 */
+const FDE_STEPS: [string, string][] = [
+  ['先诊断，再动手', '3–4 小时现场诊断，当场说清哪几个场景值得做、每个交付什么、怎么验收。'],
+  ['按你的规矩定制', '企业资料、报价与业务规则整理成知识库，做成只属于你的 AI 专员和工作流。'],
+  ['接进你在用的系统', 'CRM、ERP、邮件打通，AI 在你现有流程里干活，不用多学一个软件。'],
+  ['教会团队，陪到用好', '上门装调验、共创工作坊、1v1 培训逐项打勾，SOP 与资产留在你的企业空间。'],
 ];
 
 const COMPARE = [
@@ -136,6 +198,8 @@ export default function AiFdePage() {
   const [done, setDone] = useState(false);
   const [error, setError] = useState('');
   const [errField, setErrField] = useState<'' | 'name' | 'contact'>('');
+  const [copied, setCopied] = useState(false);
+  const [briefText, setBriefText] = useState('');
 
   const set = (k: keyof FormState) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const v = e.target.value;
@@ -152,6 +216,45 @@ export default function AiFdePage() {
    * 而且在手机上会直接弹出选择器、遮住刚滚下来的表单。
    */
   const pickTier = (t: string) => setForm((p) => ({ ...p, tier: t }));
+
+  /**
+   * 需求单：表单之外的第二条线索路径。
+   * 后端 /api/fde/leads 挂了、或者访客不想留联系方式时，仍能带走一份结构化需求。
+   * 只拼已填字段，不编内容；读不到剪贴板就把文本摊开让人手动复制。
+   */
+  const buildBrief = () => {
+    const TIER_LABEL: Record<string, string> = {
+      diagnose: '先做 ¥1,980 诊断', l1: 'L1 · 1 万档', l2: 'L2 · 2 万档', l3: 'L3 · 3.8 万以上',
+    };
+    const TEAM_LABEL: Record<string, string> = {
+      '1-5': '1–5 人', '5-15': '5–15 人', '15+': '15 人以上 / 多业务线',
+    };
+    return [
+      '【FDE 需求单 · SkillDepot】',
+      `公司 / 店铺：${form.company || '待补'}`,
+      `称呼：${form.name || '待补'}`,
+      `联系方式：${form.contact || '待补'}`,
+      `团队规模：${TEAM_LABEL[form.teamSize] || '待补'}`,
+      `预算区间：${TIER_LABEL[form.tier] || '待补'}`,
+      `现在最卡的一件事：${form.pain || '待补'}`,
+      '',
+      '下一步：15 分钟电话初筛 → 3 小时现场诊断（¥1,980，签约任一档年包全额抵扣）',
+    ].join('\n');
+  };
+
+  const copyBrief = async () => {
+    const text = buildBrief();
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setBriefText('');
+      window.setTimeout(() => setCopied(false), 4000);
+    } catch {
+      // 非安全上下文 / 无痕模式：摊开文本手动复制，别让线索卡在按钮上
+      setBriefText(text);
+      setCopied(false);
+    }
+  };
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -275,9 +378,65 @@ export default function AiFdePage() {
             </div>
           </div>
 
+          {/* 首屏数字条：数字全部来自本页已上线课程 / 已交付案例 / 已写明的服务口径，可逐条核对 */}
+          <div className="mt-6 grid grid-cols-2 md:grid-cols-4 gap-2.5">
+            {[
+              ['4 / 4', '堂课与工具卡已上线'],
+              ['3 条', '已交付案例 · 按行业脱敏'],
+              ['10 天–12 周', '按档位的交付周期'],
+              ['50 / 30 / 20', '按里程碑付款'],
+            ].map(([v, l]) => (
+              <div key={l} className="rounded-xl bg-white/75 border border-brand-100 px-3.5 py-3">
+                <div className="text-[19px] md:text-[21px] font-bold text-brand-700 leading-none">{v}</div>
+                <div className="text-[11px] text-neutral-500 mt-1.5 leading-snug">{l}</div>
+              </div>
+            ))}
+          </div>
+          <div className="mt-3 flex items-center gap-2 text-[11.5px] text-neutral-500 flex-wrap">
+            <span className="text-neutral-700 font-medium">已交付案例里的一个前后对比：</span>
+            <span className="text-brand-700 font-semibold">服务大客户 3 → 10+ 家</span>
+            <a href="#fde-cases" className="text-brand-700 border-b border-brand-300">看三条案例 →</a>
+          </div>
+
           <div className="mt-5 flex items-center gap-2 text-xs text-neutral-500 flex-wrap">
             <span>课上先把卡填了，免费的。</span>
             <a href="#compare" className="text-brand-700 font-medium border-b border-brand-300">真要人替你搭，再看这两条路的差别 →</a>
+          </div>
+        </div>
+      </section>
+
+      {/* ═══════════ S1.5 痛点区：先让客户自检「说的是不是我」，再谈免费/付费 ═══════════ */}
+      <section id="problems" className="px-4 md:px-6 py-12 md:py-14 bg-neutral-50 border-t border-neutral-100 scroll-mt-20">
+        <div className="max-w-[1080px] mx-auto">
+          <div className="flex items-center gap-2 mb-2">
+            <span className="w-5 h-5 rounded bg-brand-100 text-brand-700 text-[10px] font-bold flex items-center justify-center">01</span>
+            <span className="text-[11px] font-bold tracking-wider text-brand-700">能解决什么</span>
+          </div>
+          <h2 className="text-2xl md:text-[28px] font-bold tracking-tight">这些事，正在拖慢你的效率和增长</h2>
+          <p className="text-sm text-neutral-600 mt-2 max-w-[700px] leading-relaxed">
+            不同的生意卡在不同的地方。下面是国际站卖家找我们最多的三类问题——每一条都对应一张已经上线的工具卡，或一次能验收的派驻交付。
+          </p>
+          <div className="grid md:grid-cols-3 gap-4 mt-7">
+            {PAINS.map((g) => (
+              <div key={g.group} className="rounded-2xl bg-white border border-neutral-200 p-5 flex flex-col">
+                <div className="text-[15px] font-bold">{g.group}</div>
+                <div className="text-[11.5px] text-neutral-500 mt-1">{g.desc}</div>
+                <div className="mt-4 space-y-3 flex-1">
+                  {g.items.map(([q, a]) => (
+                    <div key={q} className="border-l-2 border-brand-200 pl-3">
+                      <div className="text-[12.5px] font-semibold text-neutral-800 leading-snug">{q}</div>
+                      <div className="text-[11.5px] text-neutral-500 mt-1 leading-relaxed">{a}</div>
+                    </div>
+                  ))}
+                </div>
+                <Link
+                  href={`/ai-fde/course/${g.course}`}
+                  className="mt-4 h-9 rounded-lg bg-brand-50 text-brand-700 text-[12px] font-semibold hover:bg-brand-100 flex items-center justify-center"
+                >
+                  打开第 {g.course} 堂工具卡 →
+                </Link>
+              </div>
+            ))}
           </div>
         </div>
       </section>
@@ -395,6 +554,20 @@ export default function AiFdePage() {
             卖的不是账号、不是课程、也不是代运营，是<b className="text-white">能跑起来的 AI 工作流和增长结果</b>。
           </p>
 
+          {/* FDE 怎么干：先讲方法，再讲不接什么单 */}
+          <div className="mt-9">
+            <h3 className="text-base font-bold mb-4">不只给你一个 AI 工具，而是派人把 AI 做进你的业务</h3>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {FDE_STEPS.map(([t, d], i) => (
+                <div key={t} className="rounded-xl bg-white/[0.06] border border-white/10 px-4 py-4">
+                  <div className="text-[11px] font-bold text-accent-300 mb-2">0{i + 1}</div>
+                  <div className="text-[13.5px] font-bold">{t}</div>
+                  <div className="text-[11.5px] text-white/55 mt-1.5 leading-relaxed">{d}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
           {/* 我们不接这样的单 */}
           <div className="mt-8 grid sm:grid-cols-3 gap-3 max-w-[880px]">
             {['只想买个账号，不投入团队和流程的', '还没形成稳定产品、报价与交付能力的', '不想改经营方式，只要业绩承诺的'].map((x) => (
@@ -407,11 +580,11 @@ export default function AiFdePage() {
           <p className="text-xs text-white/40 mt-3">选择服务对象，本身就是我们对交付质量的承诺。</p>
 
           {/* 做过什么（红框位置：先讲我们接什么，再给结果证据） */}
-          <div className="mt-10">
+          <div id="fde-cases" className="mt-10 scroll-mt-24">
             <div className="flex items-end justify-between gap-3 flex-wrap mb-4">
               <div>
                 <h3 className="text-base font-bold">做过什么</h3>
-                <p className="text-[12px] text-white/50 mt-1">三条已交付案例：卡在哪、我们做了什么、最后变成什么样。</p>
+                <p className="text-[12px] text-white/50 mt-1">三条已交付案例：卡在哪、我们做了什么、最后变成什么样。结果只写案例里能核对的数字。</p>
               </div>
               <span className="text-[11px] text-white/40">按行业脱敏呈现</span>
             </div>
@@ -420,7 +593,14 @@ export default function AiFdePage() {
                 <div key={c.tag} className="rounded-xl bg-white/[0.06] border border-white/10 p-5 flex flex-col">
                   <div className="text-[11px] text-accent-300 font-medium">{c.tag}</div>
                   <div className="text-[14.5px] font-semibold leading-relaxed mt-1.5">{c.headline}</div>
-                  <dl className="mt-3.5 space-y-2.5 flex-1">
+                  <div className="mt-3 rounded-lg bg-white/[0.07] border border-white/10 px-3 py-2.5">
+                    <div className="flex items-baseline gap-2 flex-wrap">
+                      <span className="text-[22px] font-bold leading-none text-accent-300">{c.kpi.value}</span>
+                      <span className="text-[11px] text-white/60">{c.kpi.label}</span>
+                    </div>
+                    <div className="text-[11px] text-white/45 mt-1.5 leading-snug">{c.kpi.note}</div>
+                  </div>
+                  <dl className="mt-3 space-y-2.5 flex-1">
                     {c.rows.map(([k, v]) => (
                       <div key={k}>
                         <dt className="text-[11px] font-semibold tracking-wide text-white/55">{k}</dt>
@@ -765,15 +945,35 @@ export default function AiFdePage() {
                       {error}
                     </div>
                   )}
-                  <button
-                    type="submit"
-                    disabled={sending}
-                    className="sm:col-span-2 h-11 rounded-xl bg-brand-600 text-white text-sm font-bold hover:bg-brand-700 disabled:opacity-60"
-                  >
-                    {sending ? '提交中…' : '提交预约'}
-                  </button>
+                  <div className="sm:col-span-2 grid sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="submit"
+                      disabled={sending}
+                      className="h-11 rounded-xl bg-brand-600 text-white text-sm font-bold hover:bg-brand-700 disabled:opacity-60"
+                    >
+                      {sending ? '提交中…' : '提交预约'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={copyBrief}
+                      className="h-11 rounded-xl border border-neutral-300 bg-white text-neutral-700 text-[13px] font-semibold hover:border-brand-300 hover:text-brand-700"
+                    >
+                      {copied ? '需求单已复制 ✓' : '复制需求单'}
+                    </button>
+                  </div>
+                  {briefText && (
+                    <div className="sm:col-span-2">
+                      <div className="text-[11.5px] text-neutral-500 mb-1">剪贴板不可用，全选下面内容手动复制：</div>
+                      <textarea
+                        readOnly
+                        value={briefText}
+                        aria-label="FDE 需求单文本"
+                        className="w-full h-32 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2 text-[12px] leading-relaxed resize-none focus:outline-none"
+                      />
+                    </div>
+                  )}
                   <div className="sm:col-span-2 text-[11px] text-neutral-400 text-center">
-                    提交即同意我们通过微信/电话联系你，不做他用
+                    不想填表也可以复制需求单发给我们；提交即同意我们通过微信/电话联系你，不做他用
                   </div>
                 </form>
               )}
