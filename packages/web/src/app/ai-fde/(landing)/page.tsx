@@ -16,7 +16,7 @@ import { COURSES, FAQS } from '../data';
  *   1) 页面不出现任何第三方服务方名称与资质（服务方信息一律不上页面）。
  *   2) 不接线上支付：诊断与年包都走「预约 → 人工报价 → 合同收款」，
  *      不写 orders、不碰 0047 团队订阅门禁。
- *   3) 第 4 堂工具卡未产出 → 显示「内容准备中 + 开课提醒我」，不挂灰色「即将开放」。
+ *   3) 四堂课均已上线（live=true）；后续若新增未产出课程，live=false 仍走「内容准备中 + 开课提醒我」，不挂灰色「即将开放」。
  *   4) 付款节奏对外只说三个里程碑：签约 50% / 测试完 30% / 正式运行 20%。
  */
 
@@ -293,17 +293,17 @@ export default function AiFdePage() {
               </div>
               <h2 className="text-2xl md:text-[28px] font-bold tracking-tight">AI 学员工具卡</h2>
               <p className="text-sm text-neutral-600 mt-2 max-w-[620px] leading-relaxed">
-                每堂课一个主题、一张在线工具卡。卡里填的东西会存下来，第四堂填完，你的企业知识库、获客清单、转化话术、经营看板就都有了。
+                每堂课一个主题、一张在线工具卡。卡里填的东西会存下来，第四堂填完，你的企业知识库、获客清单、转化话术、经营诊断就都有了。
               </p>
             </div>
             <div className="rounded-xl border border-neutral-200 bg-neutral-50 px-4 py-3 min-w-[190px]">
               <div className="flex items-center justify-between text-[11px] text-neutral-500 mb-1.5">
-                <span>已上线课程</span><span className="font-semibold text-neutral-800">3 / 4</span>
+                <span>已上线课程</span><span className="font-semibold text-neutral-800">4 / 4</span>
               </div>
               <div className="h-1.5 rounded-full bg-neutral-200 overflow-hidden">
-                <div className="h-full w-3/4 bg-accent-500 rounded-full" />
+                <div className="h-full w-full bg-accent-500 rounded-full" />
               </div>
-              <div className="text-[11px] text-brand-700 mt-2 font-medium">第 4 堂内容准备中</div>
+              <div className="text-[11px] text-brand-700 mt-2 font-medium">四堂课全部上线 · 登录即可开始</div>
             </div>
           </div>
 

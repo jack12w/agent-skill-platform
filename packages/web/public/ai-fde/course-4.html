@@ -1,0 +1,1099 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>学员工具卡 · 第四堂 AI 综合</title>
+<style>
+:root{
+  --brand:#7C3AED; --brand-d:#6D28D9; --brand-l:#A78BFA; --bg:#F5F6F8; --card:#FFFFFF;
+  --ink:#1F2937; --ink2:#4B5563; --muted:#6B7280; --line:#D8DEE7; --line2:#E5E7EB;
+  --warn:#B45309; --danger:#B91C1C; --ok:#2F7D5B; --r:16px;
+  --soft:#F5F3FF;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--ink);
+  font-family:'Microsoft YaHei','PingFang SC','Hiragino Sans GB',sans-serif;
+  font-size:15px;line-height:1.6;-webkit-font-smoothing:antialiased}
+button{font-family:inherit;cursor:pointer;border:none;background:none;font-size:14px}
+input,textarea,select{font-family:inherit;font-size:15px;color:var(--ink)}
+input::placeholder,textarea::placeholder{color:#9AA3AF;opacity:1}
+a{color:var(--brand);text-decoration:none}
+
+/* ===== 顶栏 ===== */
+.topbar{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.94);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--line2)}
+.topbar-in{max-width:1400px;margin:0 auto;padding:13px 24px;
+  display:flex;align-items:center;gap:20px}
+.brand{display:flex;align-items:baseline;gap:10px;flex:0 0 auto}
+.brand b{font-size:17px;letter-spacing:.5px}
+.brand span{font-size:12px;color:var(--muted);letter-spacing:1px}
+.prog-wrap{flex:1;display:flex;align-items:center;gap:12px;min-width:0}
+.prog-bar{flex:1;height:7px;background:#E8ECF2;border-radius:99px;overflow:hidden;min-width:60px}
+.prog-fill{height:100%;width:0;background:linear-gradient(90deg,#7C3AED,#A78BFA);
+  border-radius:99px;transition:width .35s ease}
+.prog-txt{font-size:13px;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.prog-txt b{color:var(--brand);font-size:15px}
+.actions{display:flex;gap:8px;flex:0 0 auto}
+.btn{padding:8px 14px;border-radius:9px;border:1px solid var(--line);
+  background:#fff;color:var(--ink2);transition:.15s;white-space:nowrap}
+.btn:hover{border-color:var(--brand);color:var(--brand)}
+.btn.primary{background:var(--brand);border-color:var(--brand);color:#fff;font-weight:bold}
+.btn.primary:hover{background:var(--brand-d);border-color:var(--brand-d);color:#fff}
+.save-state{font-size:12px;color:var(--muted);white-space:nowrap;min-width:74px;text-align:right}
+
+/* ===== 布局 ===== */
+.layout{max-width:1400px;margin:0 auto;padding:26px 24px 80px;display:grid;
+  grid-template-columns:228px 1fr;gap:28px;align-items:start}
+.side{position:sticky;top:86px}
+.side-h{font-size:11px;color:var(--muted);letter-spacing:1.5px;margin:0 0 10px 12px}
+.side a{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:9px;
+  color:var(--ink2);font-size:14px;transition:.15s}
+.side a:hover{background:#fff;color:var(--brand)}
+.side a.on{background:#fff;color:var(--brand);font-weight:bold;box-shadow:0 1px 3px rgba(31,41,55,.06)}
+.side a i{width:6px;height:6px;border-radius:50%;background:var(--line);flex:0 0 auto}
+.side a.on i{background:var(--brand)}
+.side a em{margin-left:auto;font-style:normal;font-size:11px;color:var(--muted)}
+.side a.done em{color:var(--ok);font-weight:bold}
+.side-foot{margin-top:18px;padding:14px;background:#fff;border-radius:12px;
+  font-size:12px;color:var(--muted);line-height:1.7}
+
+/* ===== 卡片 ===== */
+.mod{background:var(--card);border-radius:var(--r);padding:26px 28px;margin-bottom:20px;
+  scroll-margin-top:86px;box-shadow:0 1px 2px rgba(31,41,55,.04)}
+.mod-hd{display:flex;align-items:flex-start;gap:14px;margin-bottom:6px}
+.mod-no{width:34px;height:34px;border-radius:10px;background:var(--soft);color:var(--brand);
+  font-weight:bold;font-size:14px;display:flex;align-items:center;justify-content:center;
+  flex:0 0 auto;font-variant-numeric:tabular-nums}
+.mod-t{flex:1}
+.mod-t h2{font-size:20px;letter-spacing:.3px}
+.mod-t p{font-size:13px;color:var(--muted);margin-top:2px}
+.mod-tool{display:flex;gap:6px;flex:0 0 auto}
+.mini{padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:#fff;
+  color:var(--muted);font-size:12px;transition:.15s}
+.mini:hover{border-color:var(--brand);color:var(--brand)}
+.mod-hr{height:1px;background:var(--line2);margin:16px 0 20px}
+
+/* ===== 表单 ===== */
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 16px}
+.grid.two{grid-template-columns:repeat(2,1fr);}
+.grid.one{grid-template-columns:1fr}
+.f{display:flex;flex-direction:column;gap:6px;min-width:0}
+.f.wide{grid-column:1/-1}
+.f label{font-size:13px;color:var(--ink2);font-weight:bold;display:flex;gap:5px;align-items:center}
+.f label .req{color:#D9534F;font-weight:normal}
+.f input,.f textarea,.f select{width:100%;padding:9px 11px;border:1px solid var(--line);
+  border-radius:8px;background:#FCFDFE;outline:none;transition:.15s;font-size:14.5px}
+.f input:focus,.f textarea:focus,.f select:focus{border-color:var(--brand);
+  background:#fff;box-shadow:0 0 0 3px rgba(124,58,237,.12)}
+.f textarea{resize:vertical;min-height:62px;line-height:1.6}
+.f.filled input,.f.filled textarea,.f.filled select{border-color:#BBE0CB;background:#F8FDFA}
+.subh{font-size:13px;font-weight:bold;color:var(--brand);margin:22px 0 10px;letter-spacing:.5px}
+.subh:first-child{margin-top:0}
+.subh small{font-weight:normal;color:var(--muted);margin-left:8px}
+
+/* ===== 结果面板 ===== */
+.panel{display:flex;align-items:center;gap:18px;padding:16px 20px;border-radius:14px;
+  background:#F5F3FF;border:1px solid #DDD6FE;margin-top:16px}
+.panel .big{min-width:82px;height:64px;padding:0 12px;border-radius:14px;background:var(--soft);color:var(--brand);
+  display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:bold;flex:0 0 auto;
+  font-variant-numeric:tabular-nums;white-space:nowrap}
+.panel .big.ok{background:var(--brand);color:#fff}
+.panel .big.warn{background:#FDE9C8;color:#92400E}
+.panel .gmeta{flex:1;min-width:0}
+.panel .gmeta .g1{font-size:15px;font-weight:bold;color:var(--ink)}
+.panel .gmeta .g2{font-size:13.5px;color:var(--ink2);line-height:1.55;margin-top:2px}
+.panel .gmeta .g3{font-size:12px;color:var(--muted);margin-top:2px}
+
+/* ===== 数据表 ===== */
+.tbl{width:100%;border-collapse:collapse;font-size:13.5px}
+.tbl th{background:#1F2937;color:#A78BFA;text-align:left;padding:9px 10px;font-size:12.5px;letter-spacing:.5px;font-weight:bold}
+.tbl th:first-child{border-radius:10px 0 0 0}
+.tbl th:last-child{border-radius:0 10px 0 0}
+.tbl td{padding:10px;border-bottom:1px solid var(--line2);vertical-align:middle;font-variant-numeric:tabular-nums}
+.tbl td b{color:var(--ink)}
+.tbl tr.hot td{background:#F5F3FF}
+.tbl tr.hot td b{color:var(--brand)}
+.tbl tr:last-child td{border-bottom:none}
+
+/* ===== 勾选 ===== */
+.chks{display:flex;flex-wrap:wrap;gap:8px}
+.chk{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid var(--line);
+  border-radius:99px;background:#fff;font-size:13.5px;color:var(--ink2);cursor:pointer;user-select:none;transition:.15s}
+.chk input{accent-color:var(--brand);width:14px;height:14px}
+.chk.on{border-color:#BBE0CB;background:#F8FDFA;color:var(--ok);font-weight:bold}
+.chk.on input{accent-color:var(--ok)}
+
+/* ===== 客户卡 ===== */
+.sc{border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin-bottom:14px;background:#FCFDFE}
+.sc-hd{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.sc-hd .code{background:var(--brand);color:#fff;font-weight:bold;font-size:12.5px;padding:3px 10px;border-radius:6px}
+.sc-hd .code:empty{display:none}
+.sc-hd .fn{font-size:12px;color:var(--muted)}
+.sc-hd .del{margin-left:auto;color:var(--muted);font-size:12px;padding:4px 8px;border-radius:6px}
+.sc-hd .del:hover{background:#FDECEA;color:var(--danger)}
+.add{width:100%;padding:12px;border:1.5px dashed var(--line);border-radius:12px;
+  color:var(--muted);font-size:14px;background:#fff;transition:.15s}
+.add:hover{border-color:var(--brand);color:var(--brand);background:#FAF8FF}
+
+/* ===== 提示 / 预览 ===== */
+.hintline{font-size:13px;color:var(--muted);margin-top:10px;line-height:1.6}
+.hintline b{color:var(--brand)}
+.hintline.warn{color:#92400E;background:#FEF6E9;border:1px solid #F6DEB6;border-radius:10px;padding:9px 13px}
+.hintline.warn b{color:#B45309}
+.hintline.ok{color:#2F6B52;background:#F0F8F3;border:1px solid #CCE7D8;border-radius:10px;padding:9px 13px}
+.hintline.ok b{color:#2F7D5B}
+.pv{margin-top:16px;border:1px solid var(--line);border-radius:14px;background:#FCFDFE;overflow:hidden}
+.pv-hd{display:flex;align-items:center;justify-content:space-between;padding:9px 14px;
+  background:#F3F5F8;border-bottom:1px solid var(--line2);font-size:12px;color:var(--muted)}
+.pv-hd .mini{padding:4px 9px;background:#fff}
+.pv-body{padding:16px 18px;font-size:14px;color:#374151;line-height:1.7;white-space:pre-wrap;word-break:break-word}
+
+.tip{background:#1F2937;color:#C9D2DE;border-radius:var(--r);padding:20px 24px;
+  font-size:13.5px;line-height:1.8}
+.tip b{color:#A78BFA}
+.tip code{background:#374151;padding:1px 6px;border-radius:4px;font-size:12.5px;color:#E5E7EB}
+
+/* ===== 响应式 ===== */
+@media(max-width:1080px){
+  .grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:900px){
+  .topbar-in{flex-wrap:wrap;padding:10px 16px;gap:10px}
+  .prog-wrap{order:3;width:100%;flex-basis:100%}
+  .actions{margin-left:auto;flex-wrap:wrap}
+}
+@media(max-width:700px){
+  .layout{grid-template-columns:minmax(0,1fr);padding:18px 14px 60px}
+  /* 源卡用内联 style 写死了多列网格（访客行 150px 110px 1fr 150px、客户卡 5 列、漏斗 6 列），
+     内联优先级高于类选择器，390 下会把整列撑到 520px；这里用 !important 压回单列 */
+  .mod .grid[style]{grid-template-columns:1fr!important}
+  .side{position:static;order:-1}
+  .side a{display:inline-flex;margin:0 6px 6px 0;padding:6px 10px;font-size:12.5px}
+  .side a em{display:none}
+  .side-h,.side-foot{display:none}
+  .grid,.grid.two{grid-template-columns:1fr}
+  .mod{padding:20px 18px}
+  .panel{flex-direction:column;align-items:flex-start}
+  .tbl{font-size:12px}
+  .tbl th,.tbl td{padding:7px 6px}
+  .actions{width:100%;justify-content:flex-start;flex:0 1 auto;flex-wrap:wrap;min-width:0}
+  .actions .btn{padding:7px 10px;font-size:12.5px}
+  .save-state{min-width:0;text-align:left}
+}
+@media(max-width:420px){
+  .actions{gap:6px}
+  .actions .btn{padding:6px 9px;font-size:12px}
+}
+
+
+/* ===== 站内推广条（直接访问时出现；被 /ai-fde/course/4 的 iframe 嵌入时隐藏）===== */
+.sdp-bar{display:flex;align-items:center;gap:10px;height:34px;padding:0 16px;
+  background:linear-gradient(90deg,var(--brand-d),var(--brand));color:#fff;
+  font-size:12.5px;line-height:1;white-space:nowrap;overflow:hidden}
+.sdp-bar a{color:#fff}
+.sdp-bar .sdp-back{flex:0 0 auto;font-weight:700;letter-spacing:.3px;opacity:.9}
+.sdp-bar .sdp-back:hover{opacity:1;text-decoration:underline}
+.sdp-bar .sdp-split{flex:0 0 auto;width:1px;height:14px;background:rgba(255,255,255,.35)}
+.sdp-bar .sdp-txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:rgba(255,255,255,.86)}
+.sdp-bar .sdp-cta{flex:0 0 auto;font-weight:700;font-size:12px;padding:5px 11px;
+  border-radius:99px;background:#fff;color:var(--brand-d)}
+.sdp-bar .sdp-cta:hover{background:#F5F3FF}
+html.sdp-embedded .sdp-bar{display:none}
+@media(max-width:640px){
+  .sdp-bar{height:32px;padding:0 10px;gap:8px;font-size:11.5px}
+  .sdp-bar .sdp-txt{display:none}
+}
+
+/* ===== 打印 ===== */
+@media print{
+  @page{size:A4;margin:14mm}
+  body{background:#fff;font-size:11pt}
+  .sdp-bar,.topbar,.side,.mod-tool,.add,.sc-hd .del,.tip,.pv-hd .mini{display:none!important}
+  .layout{display:block;padding:0;max-width:none}
+  .mod{box-shadow:none;border:1px solid #ccc;page-break-inside:avoid;margin-bottom:10mm;padding:14px}
+  .f input,.f textarea,.f select{background:#fff!important;border:none!important;
+    border-bottom:1px solid #ddd!important;border-radius:0!important;box-shadow:none!important;
+    padding:2px 0!important}
+  .grid{grid-template-columns:repeat(3,1fr)}
+}
+</style>
+<!-- 被 /ai-fde/course/4 用 iframe 嵌入时隐藏推广条，避免与站内统一导航重复 -->
+<script>if(window.self!==window.top)document.documentElement.classList.add('sdp-embedded');</script>
+</head>
+<body>
+
+<div class="sdp-bar" role="region" aria-label="SkillDepot 导航">
+  <a class="sdp-back" href="/ai-fde">← SkillDepot</a>
+  <span class="sdp-split" aria-hidden="true"></span>
+  <span class="sdp-txt">这张卡能自己填完最好；真填不动，工程师进场替你搭。</span>
+  <a class="sdp-cta" href="/ai-fde#fde-contact">看 FDE 服务 →</a>
+</div>
+
+<header class="topbar">
+  <div class="topbar-in">
+    <div class="brand">
+      <b>学员工具卡</b><span>第四堂 · AI 综合</span>
+    </div>
+    <div class="prog-wrap">
+      <div class="prog-bar"><div class="prog-fill" id="pf"></div></div>
+      <div class="prog-txt"><b id="pct">0%</b> · 已完成 <span id="doneCnt">0</span>/5 项</div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="btnMd">导出作业 .md</button>
+      <button class="btn" id="btnJson">备份 .json</button>
+      <button class="btn" id="btnImp">导入 .json</button>
+      <button class="btn" id="btnPrint">打印 / PDF</button>
+      <button class="btn" id="btnClear">清空</button>
+      <span class="save-state" id="saveState">未保存</span>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <nav class="side" id="side"></nav>
+  <main id="main"></main>
+</div>
+
+<script>
+/* ================= 数据定义 ================= */
+const KEY = 'xhj_lesson4_tool_v1';
+
+const VISITORS = [
+  ['明确采购', '带规格 / 数量 / 目的港，或来自询盘、RFQ 入口'],
+  ['逛店研究', '浏览 ≥2 个商品、停留 ≥2 分钟、未留资'],
+  ['无效流量', '单页跳出、停留不到 10 秒、来源与市场不符']
+];
+
+const STAGES = [
+  ['exp','曝光'], ['vis','访客'], ['inq','询盘'],
+  ['rep','有效回复'], ['quo','报价'], ['dep','定金']
+];
+const SEGS = [
+  ['s1','曝光 → 访客'],
+  ['s2','访客 → 询盘'],
+  ['s3','询盘 → 有效回复'],
+  ['s4','有效回复 → 报价'],
+  ['s5','报价 → 定金']
+];
+
+const CHECK_LIST = [
+  '访客画像表填完，能直接回答「这周先联系谁」',
+  '漏斗体检表六个数对得上后台，断点只圈一个',
+  '诊断单六字段齐全，验收数下周能回看',
+  '客户分层表三个数齐全，时间真的按层分'
+];
+
+function newClient(){
+  return {name:'', last:'', times:'', amount:'', next:''};
+}
+function blank(){
+  return {
+    visit:{ total:'', rows:[0,1,2].map(()=>({cnt:'', act:'', owner:''})), hi:'', focus:'' },
+    funnel:{ exp:'', vis:'', inq:'', rep:'', quo:'', dep:'', brk:'' },
+    diag:{ ev:'', act:'', owner:'', kpi:'', date:'', watch:'' },
+    clients:[newClient(),newClient(),newClient(),newClient(),newClient()],
+    check:[false,false,false,false]
+  };
+}
+function load(){
+  try{
+    const raw = localStorage.getItem(KEY);
+    if(!raw) return blank();
+    const s = JSON.parse(raw), b = blank();
+    s.visit = Object.assign(b.visit, s.visit||{});
+    if(!Array.isArray(s.visit.rows) || s.visit.rows.length!==3) s.visit.rows = b.visit.rows;
+    s.visit.rows = s.visit.rows.map(r=>Object.assign({cnt:'',act:'',owner:''}, r));
+    s.funnel = Object.assign(b.funnel, s.funnel||{});
+    s.diag = Object.assign(b.diag, s.diag||{});
+    s.clients = (Array.isArray(s.clients)&&s.clients.length) ? s.clients.map(c=>Object.assign(newClient(), c)) : b.clients;
+    s.check = (Array.isArray(s.check)&&s.check.length===4) ? s.check : b.check;
+    return s;
+  }catch(e){ return blank(); }
+}
+
+let state = load();
+let saveTimer=null, dirty=false;
+function save(){
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(()=>{
+    try{
+      localStorage.setItem(KEY, JSON.stringify(state));
+      const d = new Date();
+      document.getElementById('saveState').textContent =
+        '已保存 ' + String(d.getHours()).padStart(2,'0') + ':' + String(d.getMinutes()).padStart(2,'0');
+      dirty = false;
+    }catch(e){ document.getElementById('saveState').textContent = '保存失败'; }
+  }, 500);
+}
+window.addEventListener('beforeunload', e=>{
+  if(dirty){ e.preventDefault(); e.returnValue=''; }
+});
+
+/* ================= 计算逻辑 ================= */
+const esc = s => String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const escA = s => esc(s).replace(/"/g,'&quot;');
+const num = s => { if(s===''||s==null) return null; const n=Number(s); return isFinite(n)? n : null; };
+
+function pct(part, whole){
+  if(part==null || whole==null || whole<=0) return '';
+  return (part/whole*100).toFixed(1) + '%';
+}
+function rateFmt(r){ if(r==null) return '—'; return (r<10 ? r.toFixed(2) : r.toFixed(1)) + '%'; }
+function visitTotal(){
+  const t = num(state.visit.total);
+  if(t!=null) return t;
+  const sum = state.visit.rows.reduce((a,r)=>a+(num(r.cnt)||0),0);
+  const any = state.visit.rows.some(r=>num(r.cnt)!=null);
+  return any ? sum : null;
+}
+function visitCalc(){
+  const rows = state.visit.rows.map(r=>num(r.cnt));
+  const any = rows.some(v=>v!=null);
+  const sum = rows.reduce((a,b)=>a+(b||0),0);
+  const total = num(state.visit.total);
+  const diff = (total!=null && any) ? total - sum : null;
+  const invalidShare = (total!=null && rows[2]!=null && total>0) ? rows[2]/total*100 : null;
+  return {rows, sum, any, total, diff, invalidShare};
+}
+
+function funnelCalc(){
+  const vals = STAGES.map(s=>num(state.funnel[s[0]]));
+  const segs = SEGS.map((sg,i)=>{
+    const prev = vals[i], cur = vals[i+1];
+    const ok = prev!=null && cur!=null && prev>0;
+    return {key:sg[0], label:sg[1], from:STAGES[i][1], to:STAGES[i+1][1], prev, cur,
+            rate: ok ? (cur/prev*100) : null,
+            loss: (prev!=null && cur!=null) ? (prev-cur) : null};
+  });
+  const brk = SEGS.some(s=>s[0]===state.funnel.brk) ? state.funnel.brk : '';
+  const brkSeg = brk ? segs.find(s=>s.key===brk) : null;
+  return {vals, segs, brk, brkSeg};
+}
+
+function tierOf(c){
+  const f = num(c.times), m = num(c.amount);
+  if(f==null || m==null || f<=0 || m<=0) return null;
+  const high = (m/f) >= 20000;
+  const rep = f >= 2;
+  if(high && rep) return {k:'core', name:'核心', cls:''};
+  if(high && !rep) return {k:'grow', name:'成长', cls:''};
+  if(!high && rep) return {k:'stable', name:'稳定', cls:''};
+  return {k:'one', name:'散单', cls:''};
+}
+function statusOf(c){
+  if(!c.last) return '';
+  const d = new Date(c.last + 'T00:00:00');
+  if(isNaN(d.getTime())) return '';
+  const days = Math.floor((Date.now() - d.getTime())/86400000);
+  return days > 90 ? '沉睡' : '活跃';
+}
+function clientsCalc(){
+  const out = state.clients.map(c=>{
+    const t = tierOf(c), st = statusOf(c);
+    const f = num(c.times), m = num(c.amount);
+    const avg = (f!=null && m!=null && f>0) ? (m/f) : null;
+    return {c, tier:t, status:st, avg};
+  });
+  const dist = {core:0, grow:0, stable:0, one:0, sleep:0, active:0, done:0};
+  out.forEach(o=>{
+    if(o.tier){ dist[o.tier.k]++; if(o.c.name.trim() && o.c.next.trim()) dist.done++; }
+    if(o.status==='沉睡') dist.sleep++;
+    if(o.status==='活跃') dist.active++;
+  });
+  return {out, dist};
+}
+
+/* ================= 渲染 ================= */
+const main = document.getElementById('main');
+
+function inp(mod,k,label,ph,req,extra){
+  const v = (extra&&extra.val!=null)?extra.val:(state[mod][k]||'');
+  const cls = 'f' + (String(v).trim()?' filled':'');
+  const attr = (extra&&extra.attr)?extra.attr:'';
+  return `<div class="${cls}"><label>${esc(label)}${req?'<span class="req">*</span>':''}</label>
+    <input data-mod="${mod}" data-k="${esc(k)}" ${attr} type="${(extra&&extra.type)||'text'}"
+      placeholder="${escA(ph)}" value="${escA(v)}"></div>`;
+}
+function ta(mod,k,label,ph,req,extra){
+  const v = (extra&&extra.val!=null)?extra.val:(state[mod][k]||'');
+  const cls = 'f' + (String(v).trim()?' filled':'');
+  const attr = (extra&&extra.attr)?extra.attr:'';
+  return `<div class="${cls}"><label>${esc(label)}${req?'<span class="req">*</span>':''}</label>
+    <textarea data-mod="${mod}" data-k="${esc(k)}" ${attr} rows="${(extra&&extra.rows)||2}"
+      placeholder="${escA(ph)}">${esc(v)}</textarea></div>`;
+}
+
+function visitHtml(){
+  const rowsHtml = VISITORS.map((v,i)=>`
+    <div class="sc" style="margin-bottom:10px">
+      <div class="sc-hd" style="margin-bottom:8px"><span class="code">${esc(v[0])}</span><span class="fn">${esc(v[1])}</span></div>
+      <div class="grid" style="grid-template-columns:150px 110px 1fr 150px;gap:12px">
+        ${inp('visit','x','人数','12',1,{val:state.visit.rows[i].cnt, attr:`data-idx="${i}" data-sub="cnt"`})}
+        <div class="f"><label>占比（自动）</label><div class="big" id="vshare${i}" style="height:40px;min-width:0;font-size:17px;justify-content:flex-start;padding:0 12px;background:#F8FAFC;color:#4B5563">—</div></div>
+        ${inp('visit','x','下一步动作','例：4 人转业务员，8 人推该款报价区间',1,{val:state.visit.rows[i].act, attr:`data-idx="${i}" data-sub="act"`})}
+        ${inp('visit','x','负责人','业务员 A',0,{val:state.visit.rows[i].owner, attr:`data-idx="${i}" data-sub="owner"`})}
+      </div>
+    </div>`).join('');
+  return `<section class="mod" id="m-visit">
+    <div class="mod-hd">
+      <div class="mod-no">01</div>
+      <div class="mod-t"><h2>访客画像表</h2>
+        <p>总访客 + 三类人数 + 占比自动算 + 每类一个动作与负责人</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="visit">复制本模块 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+    <div class="grid two">
+      ${inp('visit','total','本周总访客数','318',1,{type:'number'})}
+      ${inp('visit','hi','高意向名单（三个信号占两个）','8 人',0)}
+    </div>
+    <div class="subh">三类人 <small>每类只写一个可执行的动作；动作要落到具体的人</small></div>
+    ${rowsHtml}
+    <div class="hintline" id="vCheck"></div>
+    <div class="subh">本周先联系谁 <small>写名字或条件，不写「意向客户」</small></div>
+    <div class="grid one">
+      ${ta('visit','focus','本周优先联系','例：8 位反复看 118 号塑身裤的访客，推该款报价区间 + 目录',1,{rows:2})}
+    </div>
+    <div class="hintline" id="vAdvice"></div>
+  </section>`;
+}
+
+function funnelHtml(){
+  return `<section class="mod" id="m-funnel">
+    <div class="mod-hd">
+      <div class="mod-no">02</div>
+      <div class="mod-t"><h2>漏斗体检表</h2>
+        <p>填六个数，段间率与流失数自动算；断点按下拉只选一个</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="funnel">复制本模块 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+    <div class="grid" style="grid-template-columns:repeat(6,1fr);gap:12px">
+      ${inp('funnel','exp','曝光','52,000',1,{type:'number'})}
+      ${inp('funnel','vis','访客（点击）','1,240',1,{type:'number'})}
+      ${inp('funnel','inq','询盘','18',1,{type:'number'})}
+      ${inp('funnel','rep','有效回复','8',1,{type:'number'})}
+      ${inp('funnel','quo','报价（PI）','4',1,{type:'number'})}
+      ${inp('funnel','dep','定金','1',1,{type:'number'})}
+    </div>
+    <div class="hintline">口径：同一 30 天窗口；询盘去重；样板单、测试单剔除（第四堂第 16 页）。</div>
+    <table class="tbl" style="margin-top:14px"><thead>
+      <tr><th style="width:26%">阶段</th><th style="width:15%">本期数量</th><th style="width:19%">到下一段转化率</th><th style="width:14%">流失数</th><th>判读</th></tr>
+    </thead><tbody id="funnelBody"></tbody></table>
+    <div class="grid two" style="margin-top:16px">
+      <div class="f"><label>断点（只选一个）<span class="req">*</span></label>
+        <select data-mod="funnel" data-k="brk">
+          <option value="">— 先看上面哪一段最窄 —</option>
+          ${SEGS.map(s=>`<option value="${s[0]}"${state.funnel.brk===s[0]?' selected':''}>${esc(s[1])}</option>`).join('')}
+        </select>
+      </div>
+      <div class="f"><label>已选断点（自动带出）</label>
+        <div class="hintline" id="fLow" style="margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#FCFDFE"></div>
+      </div>
+    </div>
+    <div class="hintline" id="fAdvice"></div>
+  </section>`;
+}
+
+function diagHtml(){
+  return `<section class="mod" id="m-diag">
+    <div class="mod-hd">
+      <div class="mod-no">03</div>
+      <div class="mod-t"><h2>本周诊断单</h2>
+        <p>六字段：断点（自动带入）/ 证据 / 唯一动作 / 负责人 / 验收数 / 回看日</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="diag">复制本模块 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+    <div class="panel" style="margin-top:0">
+      <div class="big" id="dBreak">待选</div>
+      <div class="gmeta">
+        <div class="g1">断点　<span id="dBreakTxt" style="font-weight:normal;color:#4B5563;font-size:14px">在第 02 页漏斗体检表里选一段</span></div>
+        <div class="g2" id="dBreakSub">断点只圈一个；圈两个，等于没圈。</div>
+      </div>
+    </div>
+    <div class="grid two" style="margin-top:16px">
+      ${ta('diag','ev','证据（≥2 条原始记录：时间 / 动作 / 缺口）','① 10 封无效回复里 6 封超过 24 小时才回\n② 3 封只回了一张价格表，没写规格、交期',1,{rows:3})}
+      ${ta('diag','act','唯一动作（这周只做这一件）','所有新询盘 24 小时内按四段结构回复（第三堂第 17 页）',1,{rows:3})}
+      ${inp('diag','owner','负责人（写人名）','业务员 A',1)}
+      ${inp('diag','kpi','验收数（下周看哪个数到多少）','询盘 → 有效回复 ≥ 60%，连续 2 周',1)}
+      <div class="f${state.diag.date?' filled':''}"><label>回看日<span class="req">*</span></label>
+        <input data-mod="diag" data-k="date" type="date" value="${escA(state.diag.date)}"></div>
+      ${ta('diag','watch','观察（本周不动，别抢时间）','例：活动会场落地页跳出 8 秒，记下，下月再改',0,{rows:2})}
+    </div>
+    <div class="hintline" id="dAdvice"></div>
+  </section>`;
+}
+
+function clientCard(c,i){
+  return `<div class="sc">
+    <div class="sc-hd">
+      <span class="code" id="cTier${i}"></span>
+      <span class="fn" id="cFn${i}"></span>
+      ${state.clients.length>1?`<button class="del" data-delcl="${i}">删除</button>`:''}
+    </div>
+    <div class="grid" style="grid-template-columns:1.3fr 130px 100px 130px 1.4fr;gap:12px">
+      ${inp('cl','x','客户（公司 · 国家）','Van Dijk Sport B.V. · NL',1,{val:c.name, attr:`data-idx="${i}" data-sub="name"`})}
+      <div class="f${c.last?' filled':''}"><label>最近成交</label>
+        <input data-mod="cl" data-k="last" data-sub="last" data-idx="${i}" type="date" value="${escA(c.last)}"></div>
+      ${inp('cl','x','成交次数','2',1,{val:c.times, attr:`data-idx="${i}" data-sub="times"`, type:'number'})}
+      ${inp('cl','x','累计金额 USD','40800',1,{val:c.amount, attr:`data-idx="${i}" data-sub="amount"`, type:'number'})}
+      ${inp('cl','x','下一步（动作 + 负责人）','1 月新品首发，老板直跟',1,{val:c.next, attr:`data-idx="${i}" data-sub="next"`})}
+    </div>
+  </div>`;
+}
+
+function clientsHtml(){
+  return `<section class="mod" id="m-clients">
+    <div class="mod-hd">
+      <div class="mod-no">04</div>
+      <div class="mod-t"><h2>客户分层表</h2>
+        <p>填客户 + 最近成交 + 成交次数 + 累计金额；层级、状态自动定</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="clients">复制本模块 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+    <div class="panel" style="margin-top:0">
+      <div class="big" id="cCount">0 人</div>
+      <div class="gmeta">
+        <div class="g1">四层分布（自动）</div>
+        <div class="g2" id="cDist">高额 = 单笔 ≥ USD 20,000（= 累计金额 ÷ 成交次数）；复购 = 成交次数 ≥ 2</div>
+        <div class="g3" id="cSleep">活跃 / 沉睡：最近成交超过 90 天无成交 → 沉睡</div>
+      </div>
+    </div>
+    <div class="subh">客户（至少 3 个填全：客户 + 次数 + 金额 + 下一步）</div>
+    <div id="clientList">${state.clients.map(clientCard).join('')}</div>
+    <button class="add" id="addCl">＋ 新增一个客户</button>
+    <div class="hintline" id="cAdvice"></div>
+  </section>`;
+}
+
+function checkHtml(){
+  const rows = CHECK_LIST.map((t,i)=>`<label class="chk${state.check[i]?' on':''}" style="display:flex;border-radius:12px;padding:11px 14px;width:100%">
+      <input type="checkbox" data-mod="check" data-idx="${i}"${state.check[i]?' checked':''}>
+      <span style="font-weight:normal;color:${state.check[i]?'#2F7D5B':'#1F2937'}">${esc(t)}</span>
+    </label>`).join('');
+  return `<section class="mod" id="m-check">
+    <div class="mod-hd">
+      <div class="mod-no">05</div>
+      <div class="mod-t"><h2>交付自检：四项过一遍</h2>
+        <p>四项全勾，今天的产出才算能带走；缺哪项回去改哪项</p></div>
+      <div class="mod-tool"><button class="mini" data-copy="check">复制自检 MD</button></div>
+    </div>
+    <div class="mod-hr"></div>
+    <div style="display:flex;flex-direction:column;gap:8px">${rows}</div>
+  </section>`;
+}
+
+function tipHtml(){
+  return `<div class="tip">
+    <b>填完怎么用：</b>点右上「导出作业 .md」，得到一份可直接交作业、也可按结构放进知识库的文档。
+    访客画像表决定先联系谁，漏斗体检表决定先修哪段，诊断单决定这周只改哪件事，客户分层表决定时间给谁。<br>
+    <b>数据只存在你本机浏览器</b>（localStorage），不上传任何服务器；换电脑请先「备份 .json」。<br>
+    <code>示例数字全部可按自己后台替换</code>——断点只圈一个，圈两个等于没圈。
+  </div>`;
+}
+
+function render(){
+  let html = '';
+  html += visitHtml();
+  html += funnelHtml();
+  html += diagHtml();
+  html += clientsHtml();
+  html += checkHtml();
+  html += tipHtml();
+  main.innerHTML = html;
+  renderNav();
+  refresh();
+  bindNav();
+}
+
+function renderNav(){
+  const side = document.getElementById('side');
+  side.innerHTML = '';
+  const h = document.createElement('p');
+  h.className='side-h'; h.textContent='四张表 + 自检'; side.appendChild(h);
+  [['visit','访客画像表'],['funnel','漏斗体检表'],['diag','本周诊断单'],['clients','客户分层表'],['check','交付自检']].forEach(([id,name],i)=>{
+    const a = document.createElement('a');
+    a.href = '#m-'+id; a.dataset.id = id;
+    a.innerHTML = `<i></i>${esc(name)}<em>${String(i+1).padStart(2,'0')}</em>`;
+    side.appendChild(a);
+  });
+  const foot = document.createElement('div');
+  foot.className='side-foot';
+  foot.innerHTML = '「*」为必填。算不出来的先写「待补」/「TBC」，<br>空着比填错更难查。';
+  side.appendChild(foot);
+}
+
+let navBound = false;
+function bindNav(){
+  if(!navBound){
+    window.addEventListener('scroll', highlightNav, {passive:true});
+    window.addEventListener('resize', highlightNav);
+    navBound = true;
+  }
+  highlightNav();
+}
+function highlightNav(){
+  const links = [...document.querySelectorAll('.side a')];
+  const mods = [...document.querySelectorAll('.mod')];
+  if(!links.length || !mods.length) return;
+  let cur = mods[0];
+  for(const m of mods){ if(m.getBoundingClientRect().top <= 140) cur = m; }
+  const id = cur.id.replace('m-','');
+  links.forEach(l=>l.classList.toggle('on', l.dataset.id===id));
+}
+
+/* ================= 动态刷新 ================= */
+function refresh(){
+  refreshVisit();
+  refreshFunnel();
+  refreshDiag();
+  refreshClients();
+  updateProgress();
+}
+
+function refreshVisit(){
+  const vc = visitCalc();
+  state.visit.rows.forEach((r,i)=>{
+    const e = document.getElementById('vshare'+i);
+    if(e) e.textContent = pct(vc.rows[i], vc.total);
+  });
+  const ck = document.getElementById('vCheck');
+  if(ck){
+    if(vc.total==null || !vc.any){
+      ck.className = 'hintline';
+      ck.innerHTML = '填总访客数与三类人数后，这里自动核对合计。';
+    } else if(vc.diff===0){
+      ck.className = 'hintline ok';
+      ck.innerHTML = `三类合计 <b>${vc.sum}</b> ＝ 总访客 <b>${vc.total}</b> ✓ 数据对得上。`;
+    } else {
+      ck.className = 'hintline warn';
+      ck.innerHTML = `三类合计 <b>${vc.sum}</b>，与总访客 <b>${vc.total}</b> 差 <b>${vc.diff}</b> 人 —— 先查漏了哪一类，再往下做。`;
+    }
+  }
+  const ad = document.getElementById('vAdvice');
+  if(ad){
+    if(vc.invalidShare!=null && vc.invalidShare>=60){
+      ad.className = 'hintline warn';
+      ad.innerHTML = `无效流量占 <b>${vc.invalidShare.toFixed(1)}%</b>：先查来源（活动会场 / 泛词），<b>不是先加预算</b>。`;
+    } else if(vc.invalidShare!=null){
+      ad.className = 'hintline ok';
+      ad.innerHTML = `无效流量占 <b>${vc.invalidShare.toFixed(1)}%</b>，结构可接受：把时间用在前两类上。`;
+    } else {
+      ad.className = 'hintline';
+      ad.innerHTML = '填完人数后，这里按无效流量占比给一句提醒。';
+    }
+  }
+}
+
+function refreshFunnel(){
+  const fc = funnelCalc();
+  const tb = document.getElementById('funnelBody');
+  if(tb){
+    tb.innerHTML = fc.segs.map((s,i)=>{
+      const prevQty = fc.vals[i];
+      const isBrk = fc.brk===s.key;
+      const judge = s.rate==null ? '—' : (isBrk ? '断点：本周只修这一段' : '— 不是本周动作');
+      return `<tr class="${isBrk?'hot':''}">
+        <td><b>${esc(s.from)} → ${esc(s.to)}</b></td>
+        <td>${prevQty==null?'—':prevQty.toLocaleString('en-US')}</td>
+        <td><b>${rateFmt(s.rate)}</b></td>
+        <td>${s.loss==null?'—':s.loss.toLocaleString('en-US')}</td>
+        <td>${esc(judge)}</td>
+      </tr>`;
+    }).join('');
+  }
+  const low = document.getElementById('fLow');
+  if(low){
+    if(fc.brkSeg && fc.brkSeg.rate!=null) low.innerHTML = `断点：<b>${esc(fc.brkSeg.label)} · ${rateFmt(fc.brkSeg.rate)}</b>（流失 ${fc.brkSeg.loss==null?'—':fc.brkSeg.loss.toLocaleString('en-US')}）`;
+    else low.textContent = '还没选。选的办法：流失多，且能被我们改（第 18 页）';
+  }
+  const ad = document.getElementById('fAdvice');
+  if(ad){
+    if(fc.brkSeg && fc.brkSeg.rate!=null){
+      ad.className = 'hintline ok';
+      ad.innerHTML = `已选断点：<b>${esc(fc.brkSeg.label)}（${rateFmt(fc.brkSeg.rate)}）</b> —— 去第 03 页写诊断单，只写这一个。`;
+    } else if(fc.vals.every(v=>v!=null)){
+      ad.className = 'hintline warn';
+      ad.innerHTML = '六个数齐了，但还没选断点。<b>断点只圈一个</b>：流失多、又能被我们改的那一段（第 18 页）。';
+    } else {
+      ad.className = 'hintline';
+      ad.innerHTML = '六个数填满后，自动算段间率与流失数，并在下面选定唯一断点。';
+    }
+  }
+}
+
+function refreshDiag(){
+  const fc = funnelCalc();
+  const b = fc.brkSeg;
+  const big = document.getElementById('dBreak');
+  const txt = document.getElementById('dBreakTxt');
+  const sub = document.getElementById('dBreakSub');
+  if(big && b && b.rate!=null){
+    big.textContent = rateFmt(b.rate);
+    big.className = 'big ok';
+    if(txt) txt.innerHTML = `<b style="color:#7C3AED">${esc(b.label)}</b>（流失 ${b.loss==null?'—':b.loss.toLocaleString('en-US')}；自动带入自 02）`;
+    if(sub) sub.textContent = '断点只圈一个；证据要能翻到原邮件 / 原记录。';
+  } else if(big){
+    big.textContent = '待选';
+    big.className = 'big';
+    if(txt) txt.textContent = '在第 02 页漏斗体检表里选一段，这里自动带入';
+    if(sub) sub.textContent = '断点只圈一个；圈两个，等于没圈。';
+  }
+  const ad = document.getElementById('dAdvice');
+  if(ad){
+    const need = [state.diag.ev, state.diag.act, state.diag.owner, state.diag.kpi, state.diag.date].filter(v=>String(v||'').trim()).length;
+    if(need===5 && b){
+      ad.className = 'hintline ok';
+      ad.innerHTML = '六字段齐了。下周同一时间回看这一张，只判断「改对没改对」。';
+    } else {
+      ad.className = 'hintline';
+      ad.innerHTML = `必填还差 <b>${Math.max(0,5-need)}</b> 项（证据 / 唯一动作 / 负责人 / 验收数 / 回看日）。`;
+    }
+  }
+}
+
+function refreshClients(){
+  const cc = clientsCalc();
+  cc.out.forEach((o,i)=>{
+    const t = document.getElementById('cTier'+i);
+    if(t) t.textContent = o.tier ? o.tier.name + '客户' : '';
+    const f = document.getElementById('cFn'+i);
+    if(f){
+      if(!o.tier){ f.textContent = '填客户、成交次数、累计金额后自动定层'; }
+      else {
+        const bits = [`单均 USD ${o.avg.toLocaleString('en-US',{maximumFractionDigits:0})}`];
+        bits.push(o.status ? o.status : '最近成交待填');
+        f.textContent = bits.join(' · ');
+      }
+    }
+  });
+  const cnt = document.getElementById('cCount');
+  if(cnt) cnt.textContent = cc.dist.done + ' 人';
+  const dist = document.getElementById('cDist');
+  if(dist){
+    if(cc.dist.core+cc.dist.grow+cc.dist.stable+cc.dist.one===0){
+      dist.textContent = '高额 = 单笔 ≥ USD 20,000（累计金额 ÷ 成交次数）；复购 = 成交次数 ≥ 2';
+    } else {
+      dist.innerHTML = `核心 <b>${cc.dist.core}</b> ｜ 成长 <b>${cc.dist.grow}</b> ｜ 稳定 <b>${cc.dist.stable}</b> ｜ 散单 <b>${cc.dist.one}</b>（填全 ${cc.dist.done} 人）`;
+    }
+  }
+  const sl = document.getElementById('cSleep');
+  if(sl){
+    if(cc.dist.active+cc.dist.sleep>0) sl.textContent = `活跃 ${cc.dist.active} 人 · 沉睡 ${cc.dist.sleep} 人（最近成交超过 90 天）`;
+    else sl.textContent = '活跃 / 沉睡：最近成交超过 90 天无成交 → 沉睡';
+  }
+  const ad = document.getElementById('cAdvice');
+  if(ad){
+    if(cc.dist.done>=3 && cc.dist.core>0){
+      ad.className = 'hintline ok';
+      ad.innerHTML = `已有 <b>${cc.dist.core}</b> 个核心客户：下周把至少 45% 的业务时间给他们。`;
+    } else if(cc.dist.done>0){
+      ad.className = 'hintline';
+      ad.innerHTML = `已填全 <b>${cc.dist.done}</b> 人；填满 3 人后这里给出时间分配提醒。`;
+    } else {
+      ad.className = 'hintline';
+      ad.innerHTML = '三个数（最近成交 / 成交次数 / 累计金额）填齐，自动定层与状态。';
+    }
+  }
+}
+
+/* ================= 进度 ================= */
+function modProgress(id){
+  if(id==='visit'){
+    const v = state.visit;
+    let n = 0;
+    if(String(v.total).trim()) n++;
+    v.rows.forEach(r=>{ if(String(r.cnt).trim()) n++; if(String(r.act).trim()) n++; });
+    if(String(v.focus).trim()) n++;
+    return Math.min(1, n/8);
+  }
+  if(id==='funnel'){
+    const vals = STAGES.filter(s=>String(state.funnel[s[0]]).trim()).length;
+    return Math.min(1, vals/6*0.8 + (state.funnel.brk?0.2:0));
+  }
+  if(id==='diag'){
+    const need = [state.diag.ev, state.diag.act, state.diag.owner, state.diag.kpi, state.diag.date].filter(v=>String(v||'').trim()).length;
+    return Math.min(1, need/5);
+  }
+  if(id==='clients'){
+    const done = state.clients.filter(c=>String(c.name).trim() && String(c.times).trim() && String(c.amount).trim() && String(c.next).trim()).length;
+    return Math.min(1, done/3);
+  }
+  if(id==='check'){
+    return state.check.filter(Boolean).length/CHECK_LIST.length;
+  }
+  return 0;
+}
+function updateProgress(){
+  const ids = ['visit','funnel','diag','clients','check'];
+  let sum=0, done=0;
+  ids.forEach(id=>{
+    const p = modProgress(id);
+    sum += p;
+    if(p>=0.8) done++;
+    const a = document.querySelector('.side a[data-id="'+id+'"]');
+    if(a){ a.classList.toggle('done', p>=0.8); const em=a.querySelector('em'); if(em) em.textContent = p>=0.8?'✓':Math.round(p*100)+'%'; }
+  });
+  const pctVal = Math.round(sum/ids.length*100);
+  const pf = document.getElementById('pf'); if(pf) pf.style.width = pctVal+'%';
+  const pe = document.getElementById('pct'); if(pe) pe.textContent = pctVal+'%';
+  const de = document.getElementById('doneCnt'); if(de) de.textContent = done;
+}
+
+/* ================= 输入绑定 ================= */
+main.addEventListener('input', e=>{
+  const t = e.target;
+  if(!t.dataset.mod) return;
+  applyChange(t, false);
+});
+main.addEventListener('change', e=>{
+  const t = e.target;
+  if(!t.dataset.mod) return;
+  applyChange(t, true);
+});
+
+function markFilled(t){
+  const wrap = t.closest('.f'); if(wrap) wrap.classList.toggle('filled', String(t.value).trim().length>0);
+}
+function applyChange(t, isChange){
+  const mod = t.dataset.mod, k = t.dataset.k, idx = t.dataset.idx, val = t.value;
+
+  if(mod==='check'){
+    state.check[+idx] = !!t.checked;
+    t.closest('.chk').classList.toggle('on', !!t.checked);
+    const sp = t.closest('.chk').querySelector('span'); if(sp) sp.style.color = t.checked ? '#2F7D5B' : '#1F2937';
+  } else if(mod==='visit' && t.dataset.sub){
+    state.visit.rows[+idx][t.dataset.sub] = val;
+    markFilled(t);
+  } else if(mod==='visit'){
+    state.visit[k] = val;
+    markFilled(t);
+  } else if(mod==='funnel'){
+    state.funnel[k] = val;
+    markFilled(t);
+  } else if(mod==='diag'){
+    state.diag[k] = val;
+    markFilled(t);
+  } else if(mod==='cl'){
+    const c = state.clients[+idx]; if(!c) return;
+    c[t.dataset.sub] = val;
+    markFilled(t);
+  } else {
+    state[mod][k] = val;
+  }
+  dirty = true;
+  document.getElementById('saveState').textContent = '输入中…';
+  save();
+  refresh();
+}
+
+main.addEventListener('click', e=>{
+  const add = e.target.closest('#addCl');
+  if(add){
+    state.clients.push(newClient()); save(); render(); return;
+  }
+  const del = e.target.closest('[data-delcl]');
+  if(del){
+    const i = +del.dataset.delcl;
+    if(state.clients.length<=1) return;
+    if(!confirm('删除这个客户？内容会一起删掉。')) return;
+    state.clients.splice(i,1); save(); render(); return;
+  }
+  const cp = e.target.closest('[data-copy]');
+  if(cp){ copyModule(cp.dataset.copy, cp); return; }
+});
+
+/* ================= 导出 Markdown ================= */
+const V = (mod,k)=> String(state[mod][k]||'').trim() || '待补';
+
+function visitMd(){
+  const vc = visitCalc();
+  const L=[];
+  L.push('## 01 访客画像表','');
+  L.push('- **本周总访客**：'+(state.visit.total? state.visit.total+' 人' : '待补'));
+  L.push('- **高意向名单（三个信号占两个）**：'+V('visit','hi'));
+  L.push('- **本周优先联系**：'+V('visit','focus'));
+  L.push('');
+  L.push('| 人群 | 判据 | 人数 | 占比 | 下一步动作 | 负责人 |');
+  L.push('|---|---|---|---|---|---|');
+  VISITORS.forEach((v,i)=>{
+    const r = state.visit.rows[i];
+    const cnt = String(r.cnt).trim() || '待补';
+    L.push('| '+v[0]+' | '+v[1]+' | '+cnt+' | '+(pct(vc.rows[i], vc.total)||'待补')+' | '+(String(r.act).trim()||'待补')+' | '+(String(r.owner).trim()||'待补')+' |');
+  });
+  L.push('');
+  if(vc.diff!=null) L.push('- **核对**：三类合计 '+vc.sum+' 人，总访客 '+vc.total+' 人，差 '+vc.diff+' 人'+(vc.diff===0?'（对得上 ✓）':'（先查漏了哪一类）'));
+  if(vc.invalidShare!=null) L.push('- **无效流量占比**：'+vc.invalidShare.toFixed(1)+'%'+(vc.invalidShare>=60?' —— 先查来源，不是先加预算':''));
+  return L.join('\n');
+}
+
+function funnelMd(){
+  const fc = funnelCalc();
+  const L=[];
+  L.push('## 02 漏斗体检表','');
+  L.push('| 阶段 | 本期数量 | 到下一段转化率 | 流失数 |');
+  L.push('|---|---|---|---|');
+  STAGES.forEach((st,i)=>{
+    const qty = fc.vals[i];
+    const seg = i<5 ? fc.segs[i] : null;
+    L.push('| '+st[1]+' | '+(qty==null?'待补':qty.toLocaleString('en-US'))+' | '+(seg?rateFmt(seg.rate):'—')+' | '+(seg? (seg.loss==null?'—':seg.loss.toLocaleString('en-US')) : '—')+' |');
+  });
+  L.push('');
+  const b = fc.brkSeg;
+  L.push('- **断点（只选一个）**：'+(b&&b.rate!=null ? b.label+'（'+rateFmt(b.rate)+'，流失 '+(b.loss==null?'—':b.loss.toLocaleString('en-US'))+'）' : '待选'));
+  L.push('- **口径**：同一 30 天窗口 / 同一来源 / 询盘去重 / 剔除样板与测试单');
+  return L.join('\n');
+}
+
+function diagMd(){
+  const fc = funnelCalc();
+  const b = fc.brkSeg;
+  const L=[];
+  L.push('## 03 本周诊断单','');
+  L.push('- **断点**：'+(b&&b.rate!=null ? b.label+'（'+rateFmt(b.rate)+'）' : '待选（回 02 选断点）'));
+  L.push('- **证据**：'+V('diag','ev'));
+  L.push('- **唯一动作**：'+V('diag','act'));
+  L.push('- **负责人**：'+V('diag','owner'));
+  L.push('- **验收数**：'+V('diag','kpi'));
+  L.push('- **回看日**：'+V('diag','date'));
+  L.push('- **观察（本周不动）**：'+V('diag','watch'));
+  return L.join('\n');
+}
+
+function clientsMd(){
+  const cc = clientsCalc();
+  const L=[];
+  L.push('## 04 客户分层表','');
+  L.push('| 客户 | 最近成交 | 成交次数 | 累计金额 | 单均 | 层级 | 状态 | 下一步 |');
+  L.push('|---|---|---|---|---|---|---|---|');
+  cc.out.forEach(o=>{
+    const c = o.c;
+    const name = String(c.name).trim();
+    if(!name && !String(c.times).trim() && !String(c.amount).trim()) return;
+    L.push('| '+(name||'待补')+' | '+(c.last||'待补')+' | '+(String(c.times).trim()||'待补')+' | '+(String(c.amount).trim()? 'USD '+Number(c.amount).toLocaleString('en-US') : '待补')+' | '+(o.avg!=null? 'USD '+o.avg.toLocaleString('en-US',{maximumFractionDigits:0}) : '待补')+' | '+(o.tier?o.tier.name:'待补')+' | '+(o.status||'待补')+' | '+(String(c.next).trim()||'待补')+' |');
+  });
+  L.push('');
+  L.push('- **分布**：核心 '+cc.dist.core+' ｜ 成长 '+cc.dist.grow+' ｜ 稳定 '+cc.dist.stable+' ｜ 散单 '+cc.dist.one+' ｜ 活跃 '+cc.dist.active+' ｜ 沉睡 '+cc.dist.sleep);
+  L.push('- **规则**：高额 = 单笔 ≥ USD 20,000（累计金额 ÷ 成交次数）；复购 = 成交次数 ≥ 2；最近成交超过 90 天标沉睡');
+  return L.join('\n');
+}
+
+function checkMd(){
+  const L=[];
+  L.push('## 05 交付自检','');
+  CHECK_LIST.forEach((t,i)=>L.push('- '+(state.check[i]?'✅':'⬜')+' '+t));
+  return L.join('\n');
+}
+
+function moduleMd(id){
+  if(id==='visit') return visitMd();
+  if(id==='funnel') return funnelMd();
+  if(id==='diag') return diagMd();
+  if(id==='clients') return clientsMd();
+  if(id==='check') return checkMd();
+  return '';
+}
+
+function fullMd(){
+  const L=[];
+  L.push('# 第四堂 AI 综合｜学员作业','');
+  L.push('生成时间：'+new Date().toLocaleString('zh-CN'));
+  L.push('');
+  L.push('## 建议归档位置','');
+  L.push('```');
+  L.push('04_综合/01_访客画像表/　访客画像表.md');
+  L.push('04_综合/02_漏斗体检/　　漏斗体检表.md');
+  L.push('04_综合/03_诊断单/　　　本周诊断单.md');
+  L.push('04_综合/04_客户分层/　　客户分层表.md');
+  L.push('```');
+  L.push('');
+  [visitMd(), funnelMd(), diagMd(), clientsMd(), checkMd()].forEach(x=>{ L.push(x); L.push('','---',''); });
+  L.push('> 说明：标「待补」的字段属于还没取数或还没想清的动作。诊断单里只能有一个动作；断点只能圈一段。');
+  return L.join('\n');
+}
+
+function download(name, text, mime){
+  const blob = new Blob(['\ufeff'+text], {type:(mime||'text/plain')+';charset=utf-8'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a); a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href); a.remove();}, 1200);
+}
+
+function copyText(text){
+  if(navigator.clipboard && window.isSecureContext){
+    return navigator.clipboard.writeText(text);
+  }
+  const t = document.createElement('textarea');
+  t.value = text; t.style.position='fixed'; t.style.opacity='0';
+  document.body.appendChild(t); t.select();
+  try{ document.execCommand('copy'); }catch(e){}
+  t.remove();
+  return Promise.resolve();
+}
+
+function flash(btn){
+  if(!btn) return;
+  const old = btn.textContent;
+  btn.textContent = '已复制 ✓';
+  btn.style.borderColor = '#DDD6FE'; btn.style.color = '#7C3AED';
+  setTimeout(()=>{ btn.textContent = old; btn.style.borderColor=''; btn.style.color=''; }, 1600);
+}
+
+function copyModule(id, btn){
+  copyText(moduleMd(id)).then(()=>flash(btn));
+}
+
+/* ================= 顶栏动作 ================= */
+document.getElementById('btnMd').onclick = ()=>{
+  download('第四堂作业_AI综合.md', fullMd(), 'text/markdown');
+};
+document.getElementById('btnJson').onclick = ()=>{
+  download('工具卡备份_第四堂_'+new Date().toISOString().slice(0,10)+'.json',
+    JSON.stringify(state,null,2), 'application/json');
+};
+document.getElementById('btnPrint').onclick = ()=> window.print();
+document.getElementById('btnClear').onclick = ()=>{
+  if(!confirm('清空所有已填内容？不可撤销。建议先点「备份 .json」。')) return;
+  if(!confirm('再确认一次：真的清空全部 5 个模块？')) return;
+  state = blank();
+  try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){}
+  render();
+  window.scrollTo({top:0});
+  document.getElementById('saveState').textContent = '已清空';
+};
+
+/* 导入：隐藏 input */
+const imp = document.createElement('input');
+imp.type='file'; imp.accept='.json'; imp.style.display='none';
+document.body.appendChild(imp);
+imp.onchange = ()=>{
+  const f = imp.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = ()=>{
+    try{
+      const d = JSON.parse(r.result);
+      if(!confirm('导入会覆盖当前所有内容，继续？')) return;
+      const b = blank();
+      state = Object.assign(b, d);
+      state.visit = Object.assign(b.visit, d.visit||{});
+      state.funnel = Object.assign(b.funnel, d.funnel||{});
+      state.diag = Object.assign(b.diag, d.diag||{});
+      state.clients = (Array.isArray(d.clients)&&d.clients.length) ? d.clients.map(c=>Object.assign(newClient(), c)) : b.clients;
+      state.check = (Array.isArray(d.check)&&d.check.length===4) ? d.check : b.check;
+      save(); render();
+    }catch(e){ alert('文件解析失败，请确认是本工具导出的 .json'); }
+  };
+  r.readAsText(f,'utf-8');
+  imp.value='';
+};
+document.getElementById('btnImp').onclick = ()=> imp.click();
+document.addEventListener('keydown', e=>{
+  if(e.altKey && e.key==='i'){ imp.click(); }
+});
+
+/* 启动 */
+render();
+</script>
+</body>
+</html>
