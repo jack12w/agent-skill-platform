@@ -143,10 +143,11 @@ const FDE_STEPS: [string, string][] = [
  * 谁来交付这单：两位负责人的对外介绍。
  * 事实已确认：年 GMV 过亿；4 项软著、主导开发；AWB = Accio Work；涂龙飞负责技术开发。
  */
-const DELIVERERS: { name: string; role: string; points: string[] }[] = [
+const DELIVERERS: { name: string; role: string; photo: string; points: string[] }[] = [
   {
     name: '胡李东',
     role: '技术开发 · 懂业务',
+    photo: '/ai-fde/team-hulidong.jpg',
     points: [
       '14 年电商经验，年 GMV 过亿',
       '主导独立站、CRM、ERP 开发上线，4 项软著',
@@ -156,6 +157,7 @@ const DELIVERERS: { name: string; role: string; points: string[] }[] = [
   {
     name: '涂龙飞',
     role: '技术开发 · 工程交付',
+    photo: '/ai-fde/team-tulongfei.jpg',
     points: [
       '15 年开发经验，前海康威视研发组长',
       '高并发架构，主导政企网关、大数据平台、营销与 OA 等',
@@ -593,51 +595,39 @@ export default function AiFdePage() {
             </div>
           </div>
 
-          {/* 谁来交付这单：回答老板「这单谁来做、会不会转包」，放在四步法之后、不接的单之前 */}
-          <div id="fde-team" className="mt-9 scroll-mt-24">
-            <h3 className="text-base font-bold mb-1">谁来交付这单</h3>
-            <p className="text-xs text-white/50 mb-4">不是销售接单再转包：诊断、方案、验收由操盘手和工程师自己走。</p>
-            <div className="grid sm:grid-cols-3 gap-3">
+          {/* 谁来交付这单：头像在上、介绍在下的两张人物卡，回答老板「这单谁来做」 */}
+          <div id="fde-team" className="mt-12 scroll-mt-24">
+            <div className="text-center mb-8">
+              <h3 className="text-xl md:text-2xl font-bold tracking-tight">谁来交付这单</h3>
+              <p className="text-xs md:text-[13px] text-white/50 mt-2">不是销售接单再转包：诊断、方案、验收由负责交付的两个人自己走。</p>
+            </div>
+            <div className="grid sm:grid-cols-2 gap-5 md:gap-6 max-w-[1000px] mx-auto">
               {DELIVERERS.map((p) => (
-                <div key={p.name} className="rounded-xl bg-white/[0.06] border border-white/10 px-4 py-4">
-                  <div className="flex items-center gap-2.5 mb-3">
-                    <span className="w-9 h-9 rounded-full bg-accent-500/15 border border-accent-500/30 text-accent-300 text-[14px] font-bold flex items-center justify-center shrink-0">
-                      {p.name.slice(0, 1)}
-                    </span>
-                    <div className="min-w-0">
-                      <div className="text-[14.5px] font-bold leading-tight">{p.name}</div>
-                      <div className="text-[11px] text-accent-300 mt-1">{p.role}</div>
+                <div
+                  key={p.name}
+                  className="relative overflow-hidden rounded-2xl border border-white/10 bg-gradient-to-b from-white/[0.09] via-white/[0.05] to-white/[0.02] px-6 py-9 md:px-10 md:py-12 text-center transition-colors hover:border-white/20"
+                >
+                  <div aria-hidden="true" className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-64 h-64 rounded-full bg-accent-500/10 blur-3xl" />
+                  <div className="relative">
+                    <div className="mx-auto w-28 h-28 md:w-36 md:h-36 rounded-full p-[3px] bg-gradient-to-br from-accent-300/80 via-white/20 to-brand-400/60">
+                      <div className="w-full h-full rounded-full overflow-hidden bg-neutral-800">
+                        <img src={p.photo} alt={p.name} width={144} height={144} loading="lazy" className="w-full h-full object-cover" />
+                      </div>
                     </div>
+                    <div className="mt-6 text-[24px] md:text-[28px] font-bold tracking-[0.04em] leading-none">{p.name}</div>
+                    <div className="mt-3 text-[11px] md:text-[12px] font-semibold tracking-[0.18em] text-accent-300">{p.role}</div>
+                    <div aria-hidden="true" className="mx-auto my-6 h-px w-12 bg-white/15" />
+                    <ul className="space-y-3 text-left max-w-[380px] mx-auto">
+                      {p.points.map((x) => (
+                        <li key={x} className="flex gap-2.5 text-[13px] md:text-[14px] text-white/70 leading-relaxed">
+                          <span aria-hidden="true" className="mt-[8px] w-1.5 h-1.5 rounded-full bg-accent-300/80 shrink-0" />
+                          <span>{x}</span>
+                        </li>
+                      ))}
+                    </ul>
                   </div>
-                  <ul className="space-y-1.5">
-                    {p.points.map((x) => (
-                      <li key={x} className="text-[11.5px] text-white/60 leading-relaxed flex gap-1.5">
-                        <span className="text-white/30 shrink-0">·</span>
-                        <span>{x}</span>
-                      </li>
-                    ))}
-                  </ul>
                 </div>
               ))}
-              <div className="rounded-xl bg-white/[0.03] border border-dashed border-white/15 px-4 py-4">
-                <div className="flex items-center gap-2.5 mb-3">
-                  <span className="w-9 h-9 rounded-full bg-white/10 border border-white/15 text-white/70 text-[13px] font-bold flex items-center justify-center shrink-0">
-                    诺
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-[14.5px] font-bold leading-tight">不转包</div>
-                    <div className="text-[11px] text-white/45 mt-1">交付承诺</div>
-                  </div>
-                </div>
-                <ul className="space-y-1.5">
-                  {['系统、Agent、定时任务由我们自己写，不外包不转包', '知识库、SOP、智能体留在你企业空间，不在我们电脑上'].map((x) => (
-                    <li key={x} className="text-[11.5px] text-white/60 leading-relaxed flex gap-1.5">
-                      <span className="text-white/30 shrink-0">·</span>
-                      <span>{x}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
             </div>
           </div>
 
