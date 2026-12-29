@@ -146,11 +146,11 @@ const FDE_STEPS: [string, string][] = [
 const DELIVERERS: { name: string; role: string; points: string[] }[] = [
   {
     name: '胡李东',
-    role: '操盘手 · 交付负责人',
+    role: '技术开发 · 懂业务',
     points: [
-      '14 年国际站操盘，年 GMV 过亿',
+      '14 年电商经验，年 GMV 过亿',
       '主导独立站、CRM、ERP 开发上线，4 项软著',
-      'Accio Work 应用落地；从选场景到验收本人签字',
+      'Accio Work 应用落地；负责 FDE 交付',
     ],
   },
   {
@@ -158,7 +158,7 @@ const DELIVERERS: { name: string; role: string; points: string[] }[] = [
     role: '技术开发 · 工程交付',
     points: [
       '15 年开发经验，前海康威视研发组长',
-      '高并发架构，主导政企网关、大数据平台、营销与 OA 等海内外项目上线',
+      '高并发架构，主导政企网关、大数据平台、营销与 OA 等',
       '负责 FDE 交付的技术开发',
     ],
   },
@@ -630,7 +630,7 @@ export default function AiFdePage() {
                   </div>
                 </div>
                 <ul className="space-y-1.5">
-                  {['系统、Agent、定时任务由我们自己写，不外包不转包', '知识库、SOP、智能体留在你企业空间，不在我们电脑上', '每月只接 3 家，人不够就不接'].map((x) => (
+                  {['系统、Agent、定时任务由我们自己写，不外包不转包', '知识库、SOP、智能体留在你企业空间，不在我们电脑上'].map((x) => (
                     <li key={x} className="text-[11.5px] text-white/60 leading-relaxed flex gap-1.5">
                       <span className="text-white/30 shrink-0">·</span>
                       <span>{x}</span>
