@@ -368,6 +368,12 @@ export default function HubSettingsPage() {
                     {t('admin.metricsErr5xx')}：
                     <b className="text-neutral-900">{metrics.responses.errors?.http5xx ?? 0}</b>
                   </span>
+                  <span className="text-neutral-500">
+                    {t('admin.metricsErr402')}：
+                    <b className={metrics.responses.errors?.upstreamQuota402 > 0 ? 'text-red-600' : 'text-neutral-900'}>
+                      {metrics.responses.errors?.upstreamQuota402 ?? 0}
+                    </b>
+                  </span>
                 </div>
               </div>
 
@@ -403,7 +409,7 @@ export default function HubSettingsPage() {
               )}
 
               <div className="text-sm text-neutral-600 mt-4 mb-2">
-                {t('admin.metricsSlowList', { ms: metrics.responses.slowThresholdMs })}
+                {t('admin.metricsSlowList', { ms: metrics.responses.slowThresholdMs, aiMs: metrics.responses.slowThresholdLlmMs ?? 30000 })}
               </div>
               {metrics.responses.slow?.length ? (
                 <div className="space-y-1">

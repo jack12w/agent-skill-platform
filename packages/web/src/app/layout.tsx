@@ -5,6 +5,7 @@ import NavBar from './components/NavBar';
 import AuthProvider from './components/AuthProvider';
 import LangInit from './components/LangInit';
 import AnalyticsTracker from './components/AnalyticsTracker';
+import ClientErrorReporter from './components/ClientErrorReporter';
 import { WebSiteSchema, OrganizationSchema } from '../lib/structured-data';
 
 const BASE_URL = process.env.NEXT_PUBLIC_BASE_URL;
@@ -121,6 +122,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <LangInit lang={shortLang} />
         <AuthProvider>
           <AnalyticsTracker />
+          <ClientErrorReporter />
           <NavBar />
           <main className="min-h-screen relative z-[1]">{children}</main>
           <footer className="relative z-[1] p-6 sm:p-10 border-t text-center text-neutral-500 text-sm space-y-1">

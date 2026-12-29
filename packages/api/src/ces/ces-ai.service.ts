@@ -2,6 +2,7 @@ import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { CesService, GatewayRoute, PriceRow } from './ces.service';
 import { CesWalletService } from './ces-wallet.service';
+import { SystemMetricsService } from '../common/system-metrics.service';
 
 /** 单次上游调用默认超时：120s（main.ts 对 /api/ces/ai/ 的响应超时放宽到 180s，留出余量） */
 function upstreamTimeoutMs(): number {
@@ -102,6 +103,7 @@ export class CesAiService {
   constructor(
     private readonly ces: CesService,
     private readonly wallet: CesWalletService,
+    private readonly metrics: SystemMetricsService,
   ) {}
 
   /**
@@ -441,7 +443,8 @@ export class CesAiService {
   }
 
   private retryableStatus(status: number): boolean {
-    return [401, 403, 404, 408, 409, 425, 429, 500, 502, 503, 504].includes(status);
+    // 402 = 上游账号额度/余额耗尽：账号级问题，允许切换到备用路由（每条路由有自己的上游 key）
+    return [401, 402, 403, 404, 408, 409, 425, 429, 500, 502, 503, 504].includes(status);
   }
 
   private classifyFailure(
@@ -457,11 +460,27 @@ export class CesAiService {
     if (res.status === 0) {
       return { status: 502, code: 'UPSTREAM_NETWORK', message: `无法连接${kindLabel}服务`, retryable: true };
     }
+    if (res.status === 402) {
+      // 独立错误码：与平台钱包不足（AI_BALANCE_EXHAUSTED）区分开，客户端可据此提示「上游额度不足」
+      return {
+        status: 502,
+        code: 'UPSTREAM_QUOTA_EXHAUSTED',
+        message: res.errMsg
+          ? `${kindLabel}额度不足（402）：${res.errMsg}`
+          : `${kindLabel}额度不足（402），请检查上游账户余额`,
+        retryable: true,
+      };
+    }
     const code = `UPSTREAM_HTTP_${res.status}`;
     const message = res.errMsg
       ? `${kindLabel}返回错误（${res.status}）：${res.errMsg}`
       : `${kindLabel}返回错误（${res.status}）`;
     return { status: 502, code, message, retryable: this.retryableStatus(res.status) };
+  }
+
+  /** 日志里的错误文案压成单行并截断，避免换行污染日志。 */
+  private logMsg(msg: unknown): string {
+    return String(msg || '').replace(/[\r\n\t]+/g, ' ').slice(0, 200);
   }
 
   /** 依次尝试主/备路由；每条路由独立熔断，单次请求最多尝试 3 条。 */
@@ -488,9 +507,15 @@ export class CesAiService {
       if (tried >= 3) break;
       if (this.breakerOpen(route.id)) continue;
       tried += 1;
+      const t0 = Date.now();
       const res = await attempt(route, protocol);
+      const ms = Date.now() - t0;
       if (res.ok) {
         this.recordRouteOk(route.id);
+        // 成功路径也记上游耗时（B3）：慢请求才能区分「平台慢」还是「上游慢」
+        this.logger.log(
+          `ai route ok model=${price.model} route=${route.id} priority=${route.priority} ms=${ms}`,
+        );
         return { data: res.json, route, protocol };
       }
       if (res.unsupported) {
@@ -499,12 +524,16 @@ export class CesAiService {
       }
       const cls = this.classifyFailure(res, kindLabel);
       last = cls;
+      if (cls.code === 'UPSTREAM_QUOTA_EXHAUSTED') {
+        // 上游账号额度耗尽需要人工处理（充值/换 key）：计入监控指标供后台面板告警（A3）
+        this.metrics.recordUpstreamQuotaExhausted();
+      }
       if (!cls.retryable) {
         throw { final: cls, route } as any;
       }
       this.recordRouteFail(route.id);
       this.logger.warn(
-        `ai route failed model=${price.model} route=${route.id} priority=${route.priority} code=${cls.code}`,
+        `ai route failed model=${price.model} route=${route.id} priority=${route.priority} code=${cls.code} ms=${ms} msg=${this.logMsg(cls.message)}`,
       );
     }
     if (!last) {
@@ -616,10 +645,12 @@ export class CesAiService {
   }
 
   /** POST /api/ces/ai/chat/completions */
-  async chat(headers: Record<string, any>, body: any) {
+  async chat(headers: Record<string, any>, body: any, reqIdIn?: string) {
     const auth = await this.authOrFail(headers);
     this.checkRate(auth.deviceId);
-    const reqId = randomUUID();
+    // request_id 由服务端生成：controller 预生成并经 X-CES-Request-Id 回传（B1），
+    // 复用时必须与入库 request_id 完全一致，绝不相信客户端自带值。
+    const reqId = String(reqIdIn || '').trim() || randomUUID();
     const b = body || {};
     if (b.stream === true) {
       fail(400, 'STREAM_UNSUPPORTED', '平台 AI 网关仅支持非流式请求（stream=false）');
@@ -650,7 +681,7 @@ export class CesAiService {
       const f = e?.final || { status: 502, code: 'UPSTREAM_ERROR', message: '上游模型调用失败' };
       const rid = e?.route?.id ?? null;
       await this.recordFailureUsage(auth, price, 'chat', String(f.code || 'UPSTREAM_ERROR'), reqId, rid);
-      this.logger.warn(`chat failed model=${price.model} code=${f.code}`);
+      this.logger.warn(`chat failed model=${price.model} code=${f.code} msg=${this.logMsg(f.message)}`);
       fail(f.status || 502, f.code || 'UPSTREAM_ERROR', f.message || '上游模型调用失败');
     }
 
@@ -777,7 +808,7 @@ export class CesAiService {
       const f = e?.final || { status: 502, code: 'UPSTREAM_ERROR', message: '上游向量模型调用失败' };
       const rid = e?.route?.id ?? null;
       await this.recordFailureUsage(auth, price, 'embedding', String(f.code || 'UPSTREAM_ERROR'), reqId, rid);
-      this.logger.warn(`embeddings failed model=${price.model} code=${f.code}`);
+      this.logger.warn(`embeddings failed model=${price.model} code=${f.code} msg=${this.logMsg(f.message)}`);
       fail(f.status || 502, f.code || 'UPSTREAM_ERROR', f.message || '上游向量模型调用失败');
     }
 
@@ -952,7 +983,7 @@ export class CesAiService {
       const rid = e?.route?.id ?? null;
       await this.recordFailureUsage(auth, price, 'rerank', String(mapped.code || 'UPSTREAM_ERROR'), reqId, rid);
       this.logger.warn(
-        `rerank failed model=${price.model} code=${mapped.code} docs=${cleanDocs.length} hasImage=${imageCount > 0}`,
+        `rerank failed model=${price.model} code=${mapped.code} docs=${cleanDocs.length} hasImage=${imageCount > 0} msg=${this.logMsg(mapped.message)}`,
       );
       fail(mapped.status || 502, mapped.code || 'UPSTREAM_ERROR', mapped.message || '重排模型调用失败');
     }
@@ -1058,7 +1089,7 @@ export class CesAiService {
       const f = e?.final || { status: 502, code: 'UPSTREAM_ERROR', message: '语音转文字模型调用失败' };
       const rid = e?.route?.id ?? null;
       await this.recordFailureUsage(auth, price, 'asr', String(f.code || 'UPSTREAM_ERROR'), reqId, rid);
-      this.logger.warn(`asr failed model=${price.model} code=${f.code}`);
+      this.logger.warn(`asr failed model=${price.model} code=${f.code} msg=${this.logMsg(f.message)}`);
       fail(f.status || 502, f.code || 'UPSTREAM_ERROR', f.message || '语音转文字模型调用失败');
     }
     const data = result.data || {};
@@ -1131,7 +1162,7 @@ export class CesAiService {
       const f = e?.final || { status: 502, code: 'UPSTREAM_ERROR', message: '上游搜索模型调用失败' };
       const rid = e?.route?.id ?? null;
       await this.recordFailureUsage(auth, price, 'search', String(f.code || 'UPSTREAM_ERROR'), reqId, rid);
-      this.logger.warn(`search failed model=${price.model} code=${f.code}`);
+      this.logger.warn(`search failed model=${price.model} code=${f.code} msg=${this.logMsg(f.message)}`);
       fail(f.status || 502, f.code || 'UPSTREAM_ERROR', f.message || '上游搜索模型调用失败');
     }
     await this.ces.recordUsage({

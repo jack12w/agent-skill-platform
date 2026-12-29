@@ -32,6 +32,9 @@ export function middleware(req: NextRequest) {
     const res = NextResponse.rewrite(new URL(newPath, req.url));
     res.cookies.set('lang', 'en', { path: '/', maxAge: 60 * 60 * 24 * 365 });
     res.headers.set('x-lang', 'en');
+    // 页面 HTML/RSC 绝不缓存：否则部署新版本后浏览器复用旧 HTML，引用已不存在的 chunk
+    // 表现为「点链接没反应 / 刷新打不开」，必须手动 Ctrl+Shift+R（C1）。
+    res.headers.set('Cache-Control', 'no-store');
     return res;
   }
 
@@ -39,11 +42,13 @@ export function middleware(req: NextRequest) {
   if (langCookie === 'en') {
     const res = NextResponse.next();
     res.headers.set('x-lang', 'en');
+    res.headers.set('Cache-Control', 'no-store');
     return res;
   }
 
   // 中文路径：确保 cookie 为 zh
   const res = NextResponse.next();
+  res.headers.set('Cache-Control', 'no-store');
   res.headers.set('x-lang', 'zh');
   if (langCookie !== 'zh') {
     res.cookies.set('lang', 'zh', { path: '/', maxAge: 60 * 60 * 24 * 365 });

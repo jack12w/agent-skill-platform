@@ -859,6 +859,81 @@ export class CesService {
     };
   }
 
+  /**
+   * GET /api/ces/ai/usage —— 账号级逐笔用量（只读，B2 客户端对账）。
+   * 返回本账号（auth.userId）在 since 之后的计量行：钱包是多设备共享的账号级实体，
+   * 因此这里返回同账号全部设备的调用（不含消息内容/上游 key）。
+   * - since：ISO8601 或 Unix 秒/毫秒；缺省/非法 → 最近 24h
+   * - limit：默认 200，最大 500（超出夹紧）
+   * 走索引 idx_ces_ai_usage_user_created (user_id, created_at DESC)。
+   */
+  async usageForUser(
+    userId: string,
+    opts: { since?: string; limit?: string } = {},
+  ): Promise<{
+    since: string;
+    limit: number;
+    items: Array<{
+      request_id: string;
+      device_id: string;
+      kind: string;
+      model: string;
+      status: string;
+      error_code: string | null;
+      prompt_tokens: number;
+      completion_tokens: number;
+      total_tokens: number;
+      cost_cny: number;
+      created_at: string;
+    }>;
+  }> {
+    let limit = Math.floor(Number(opts.limit));
+    if (!Number.isFinite(limit) || limit <= 0) limit = 200;
+    if (limit > 500) limit = 500;
+    let sinceDate: Date;
+    const raw = String(opts.since || '').trim();
+    if (raw) {
+      const num = Number(raw);
+      if (Number.isFinite(num) && num > 0) {
+        sinceDate = new Date(num > 1e12 ? num : num * 1000);
+      } else {
+        sinceDate = new Date(raw);
+      }
+      if (Number.isNaN(sinceDate.getTime())) sinceDate = new Date(Date.now() - 24 * 3600 * 1000);
+    } else {
+      sinceDate = new Date(Date.now() - 24 * 3600 * 1000);
+    }
+    const rows: any[] = await this.dataSource.query(
+      `SELECT request_id, device_id, kind, model, status, error_code,
+              prompt_tokens, completion_tokens, total_tokens, cost_cny, created_at
+         FROM ces_ai_usage
+        WHERE user_id = $1 AND created_at >= $2
+        ORDER BY created_at DESC
+        LIMIT $3`,
+      [userId, sinceDate.toISOString(), limit],
+    );
+    return {
+      since: sinceDate.toISOString(),
+      limit,
+      items: (rows || []).map((r) => ({
+        request_id: String(r.request_id || ''),
+        device_id: String(r.device_id || ''),
+        kind: String(r.kind || ''),
+        model: String(r.model || ''),
+        status: String(r.status || ''),
+        error_code: r.error_code ?? null,
+        prompt_tokens: Number(r.prompt_tokens) || 0,
+        completion_tokens: Number(r.completion_tokens) || 0,
+        total_tokens: Number(r.total_tokens) || 0,
+        cost_cny: Number(r.cost_cny) || 0,
+        created_at:
+          r.created_at instanceof Date
+            ? r.created_at.toISOString()
+            : new Date(r.created_at).toISOString(),
+      })),
+    };
+  }
+
   /** GET /api/ces/device/check —— 任意情况 2xx 返回，结果看 body（CES 客户端契约） */
   async deviceCheck(body: any): Promise<Record<string, any>> {
     const auth = await this.authenticate(body?.device_token, body?.device_id);

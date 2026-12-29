@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { CommonModule } from '../common/common.module';
 import { CesController } from './ces.controller';
 import { CesAdminController } from './ces-admin.controller';
 import { CesService } from './ces.service';
@@ -18,6 +19,7 @@ import { CesWalletService } from './ces-wallet.service';
  *  - 不改 plugins / auth / subscriptions 模块任何逻辑，回滚只需移除本模块注册。
  */
 @Module({
+  imports: [CommonModule],
   controllers: [CesController, CesAdminController],
   providers: [CesService, CesAiService, CesUsageQueueService, CesWalletService],
   exports: [CesService],

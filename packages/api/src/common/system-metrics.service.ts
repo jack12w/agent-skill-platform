@@ -29,6 +29,12 @@ const TODAY_SLOTS = 288;
 
 /** 慢请求阈值：超过此耗时才记入慢请求明细（避免刷屏，也避免内存无界增长） */
 const SLOW_MS = 1000;
+/** LLM 网关单独阈值（B4）：大模型非流式调用天然 5–10s，用 1s 阈值会把慢请求榜刷屏；
+ *  只有 >=30s 才视为异常慢（超时/上游卡死），普通写读接口仍按 SLOW_MS 判定。 */
+const SLOW_MS_LLM = 30_000;
+function slowThresholdFor(path: string): number {
+  return path.startsWith('/api/ces/ai/') ? SLOW_MS_LLM : SLOW_MS;
+}
 /** 慢请求明细最多保留条数（环形覆盖，只留最近的） */
 const SLOW_LOG_MAX = 100;
 
@@ -102,6 +108,8 @@ export class SystemMetricsService implements OnModuleInit {
   private readonly pathStats = new Map<string, PathStat>();
   private readonly slowLog: { ts: number; path: string; ms: number; status: number }[] = [];
   private errCounts = { http401: 0, http429: 0, http5xx: 0 };
+  /** 上游账号额度耗尽（HTTP 402）次数：A3 告警指标，由 CesAiService 上报 */
+  private upstreamQuota402 = 0;
   private respSince = Date.now();
 
   constructor(
@@ -211,6 +219,11 @@ export class SystemMetricsService implements OnModuleInit {
     if (this.inFlight > 0) this.inFlight--;
   }
 
+  /** 上游模型返回 402（账号额度/余额耗尽）时调用；只计数，不发网络请求。 */
+  recordUpstreamQuotaExhausted(): void {
+    this.upstreamQuota402++;
+  }
+
   /**
    * 请求结束时调用：记录耗时与状态码，用于定位「页面卡在加载中」「登录被踢」这类问题。
    * 被限流拒绝（429）的请求不会进入 controller，但仍会走 main.ts 的中间件，因此这里能完整捕获。
@@ -226,7 +239,7 @@ export class SystemMetricsService implements OnModuleInit {
     st.n++;
     st.totalMs += ms;
     if (ms > st.maxMs) st.maxMs = ms;
-    if (ms >= SLOW_MS) {
+    if (ms >= slowThresholdFor(path)) {
       st.slow++;
       this.slowLog.push({ ts: Date.now(), path, ms, status });
       if (this.slowLog.length > SLOW_LOG_MAX) this.slowLog.shift();
@@ -440,7 +453,8 @@ export class SystemMetricsService implements OnModuleInit {
     return {
       since: new Date(this.respSince).toISOString(),
       slowThresholdMs: SLOW_MS,
-      errors: { ...this.errCounts },
+      slowThresholdLlmMs: SLOW_MS_LLM,
+      errors: { ...this.errCounts, upstreamQuota402: this.upstreamQuota402 },
       slow: this.slowLog.slice(-20).reverse(),
       byPath,
     };
