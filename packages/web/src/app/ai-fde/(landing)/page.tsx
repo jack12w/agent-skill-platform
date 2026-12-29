@@ -151,7 +151,7 @@ const DELIVERERS: { name: string; role: string; photo: string; points: string[] 
     points: [
       '14 年电商经验，年 GMV 过亿',
       '主导独立站、CRM、ERP 开发上线，4 项软著',
-      'Accio Work 应用落地；负责 FDE 交付',
+      'Accio Work 应用落地；负责 FDE 开发交付',
     ],
   },
   {
