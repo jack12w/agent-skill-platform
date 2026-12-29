@@ -139,6 +139,31 @@ const FDE_STEPS: [string, string][] = [
   ['教会团队，陪到用好', '上门装调验、共创工作坊、1v1 培训逐项打勾，SOP 与资产留在你的企业空间。'],
 ];
 
+/**
+ * 谁来交付这单：两位负责人的对外介绍。
+ * 事实已确认：年 GMV 过亿；4 项软著、主导开发；AWB = Accio Work；涂龙飞负责技术开发。
+ */
+const DELIVERERS: { name: string; role: string; points: string[] }[] = [
+  {
+    name: '胡李东',
+    role: '操盘手 · 交付负责人',
+    points: [
+      '14 年国际站操盘，年 GMV 过亿',
+      '主导独立站、CRM、ERP 开发上线，4 项软著',
+      'Accio Work 应用落地；从选场景到验收本人签字',
+    ],
+  },
+  {
+    name: '涂龙飞',
+    role: '技术开发 · 工程交付',
+    points: [
+      '15 年开发经验，前海康威视研发组长',
+      '高并发架构，主导政企网关、大数据平台、营销与 OA 等海内外项目上线',
+      '负责 FDE 交付的技术开发',
+    ],
+  },
+];
+
 const COMPARE = [
   ['交付对象', '方法与工具卡', '可运行的业务系统'],
   ['落地主体', '你自己摸索', '工程师与你团队共同装机'],
@@ -565,6 +590,54 @@ export default function AiFdePage() {
                   <div className="text-[11.5px] text-white/55 mt-1.5 leading-relaxed">{d}</div>
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* 谁来交付这单：回答老板「这单谁来做、会不会转包」，放在四步法之后、不接的单之前 */}
+          <div id="fde-team" className="mt-9 scroll-mt-24">
+            <h3 className="text-base font-bold mb-1">谁来交付这单</h3>
+            <p className="text-xs text-white/50 mb-4">不是销售接单再转包：诊断、方案、验收由操盘手和工程师自己走。</p>
+            <div className="grid sm:grid-cols-3 gap-3">
+              {DELIVERERS.map((p) => (
+                <div key={p.name} className="rounded-xl bg-white/[0.06] border border-white/10 px-4 py-4">
+                  <div className="flex items-center gap-2.5 mb-3">
+                    <span className="w-9 h-9 rounded-full bg-accent-500/15 border border-accent-500/30 text-accent-300 text-[14px] font-bold flex items-center justify-center shrink-0">
+                      {p.name.slice(0, 1)}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-[14.5px] font-bold leading-tight">{p.name}</div>
+                      <div className="text-[11px] text-accent-300 mt-1">{p.role}</div>
+                    </div>
+                  </div>
+                  <ul className="space-y-1.5">
+                    {p.points.map((x) => (
+                      <li key={x} className="text-[11.5px] text-white/60 leading-relaxed flex gap-1.5">
+                        <span className="text-white/30 shrink-0">·</span>
+                        <span>{x}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+              <div className="rounded-xl bg-white/[0.03] border border-dashed border-white/15 px-4 py-4">
+                <div className="flex items-center gap-2.5 mb-3">
+                  <span className="w-9 h-9 rounded-full bg-white/10 border border-white/15 text-white/70 text-[13px] font-bold flex items-center justify-center shrink-0">
+                    诺
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[14.5px] font-bold leading-tight">不转包</div>
+                    <div className="text-[11px] text-white/45 mt-1">交付承诺</div>
+                  </div>
+                </div>
+                <ul className="space-y-1.5">
+                  {['系统、Agent、定时任务由我们自己写，不外包不转包', '知识库、SOP、智能体留在你企业空间，不在我们电脑上', '每月只接 3 家，人不够就不接'].map((x) => (
+                    <li key={x} className="text-[11.5px] text-white/60 leading-relaxed flex gap-1.5">
+                      <span className="text-white/30 shrink-0">·</span>
+                      <span>{x}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </div>
           </div>
 
