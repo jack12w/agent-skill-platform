@@ -11,9 +11,10 @@ import {
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { createHash, randomUUID } from 'crypto';
+import * as bcrypt from 'bcryptjs';
 import { decryptSecret, encryptSecret, maskKey } from './ces-ai-crypto';
 import { resolvePluginSubscription } from '../plugins/plugin-entitlement-resolve';
-import { isTeamTier } from '../plugins/plugin-auth.util';
+import { isTeamTier, subscriptionSeats } from '../plugins/plugin-auth.util';
 import { CesUsageQueueService } from './ces-usage-queue.service';
 import { CesWalletService, WALLET_CURRENCY } from './ces-wallet.service';
 
@@ -154,6 +155,11 @@ const DEFAULT_LEGACY_BASE: Record<string, string> = {
 export class CesService {
   private readonly logger = new Logger('CesService');
 
+  /** 团队登录失败计数（deviceRowId+IP 维度，只计失败；成功不计数，避免早高峰全员登录被误伤） */
+  private readonly teamLoginFails = new Map<string, { count: number; resetAt: number }>();
+  private static readonly TEAM_LOGIN_FAIL_LIMIT = 20;
+  private static readonly TEAM_LOGIN_FAIL_WINDOW_MS = 60_000;
+
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly usageQueue: CesUsageQueueService,
@@ -251,6 +257,187 @@ export class CesService {
       ownerEmail: owner[0]?.email ?? null,
       ownerName: owner[0]?.name ?? null,
     };
+  }
+
+  // ───────────────────────── 团队版（成员与席位 / 员工登录验真） ─────────────────────────
+
+  /**
+   * 团队订阅解析（/api/ces/team 与 /team/login 共用）。
+   * 只用设备鉴权返回的订阅行判断团队（team_id），**不拿 auth.userId 去 teams 按 owner 查** ——
+   * 会撞上 kind='skill' 的 skills 协作团（0036 隔离铁律）。
+   * team_id 为空 / 非团队档（subscriptionSeats<=1）/ 团行不存在 / 非 plugin 团 → null，
+   * 调用方一律按 NOT_TEAM_TIER 拒（fail-closed，不把异常数据当个人档放行）。
+   */
+  private async resolveTeamForSub(
+    sub: any,
+  ): Promise<{ id: string; name: string; owner_user_id: string } | null> {
+    if (!sub || !sub.team_id || !isTeamTier(sub)) return null;
+    const rows: any[] = await this.dataSource.query(
+      `SELECT id, name, kind, owner_user_id FROM teams WHERE id = $1 LIMIT 1`,
+      [sub.team_id],
+    );
+    const t = rows[0];
+    if (!t || String(t.kind) !== 'plugin') return null;
+    return { id: t.id, name: t.name, owner_user_id: t.owner_user_id };
+  }
+
+  /**
+   * GET /api/ces/team —— 本机订阅所属团队的在册成员 + 席位（只读、无入参）。
+   * 个人档不是报错：200 + { valid:false, code:'NOT_TEAM_TIER', members:[] }。
+   */
+  async teamInfo(auth: DeviceAuthResult): Promise<Record<string, any>> {
+    const sub: any = auth?.subscription;
+    const team = await this.resolveTeamForSub(sub);
+    if (!team) return { valid: false, code: 'NOT_TEAM_TIER', members: [] };
+
+    const rows: any[] = await this.dataSource.query(
+      `SELECT m.user_id, u.email, u.name, m.role, m.joined_at
+         FROM team_members m
+         LEFT JOIN users u ON u.id = m.user_id
+        WHERE m.team_id = $1
+        ORDER BY m.joined_at ASC, m.user_id ASC`,
+      [team.id],
+    );
+    const members = (rows || []).map((r) => ({
+      user_id: r.user_id,
+      email: r.email ?? null,
+      name: r.name ?? null,
+      role: String(r.role || 'viewer'),
+      joined_at: iso(r.joined_at),
+    }));
+    let maxJoinedMs = 0;
+    for (const m of members) {
+      const t = m.joined_at ? new Date(m.joined_at).getTime() : 0;
+      if (Number.isFinite(t) && t > maxJoinedMs) maxJoinedMs = t;
+    }
+    return {
+      valid: true,
+      team_id: team.id,
+      team_name: team.name,
+      tier: 'team',
+      seats: subscriptionSeats(sub),
+      used: members.length,
+      expires_at: iso(sub.expires_at),
+      // 与 CES 约定口径：字符串 "{在册人数}:{max(joined_at) 的 Unix 秒}"，客户端按字符串全等比较
+      members_version: `${members.length}:${Math.floor(maxJoinedMs / 1000)}`,
+      members,
+    };
+  }
+
+  /**
+   * POST /api/ces/team/login —— 员工用平台邮箱密码登录的验真：验密 + 实时查是否在本团在册。
+   * 不发 JWT、不返回任何令牌、不写业务表（plugin_devices.last_seen_at 由 authenticate 自己更）。
+   * 业务拒绝一律 200 + { ok:false, code }；只有设备鉴权失败由 controller 抛 401/402/403。
+   */
+  async teamMemberLogin(
+    auth: DeviceAuthResult,
+    emailRaw: unknown,
+    passwordRaw: unknown,
+    clientIp?: string,
+  ): Promise<Record<string, any>> {
+    const sub: any = auth?.subscription;
+    const team = await this.resolveTeamForSub(sub);
+    if (!team) return { ok: false, code: 'NOT_TEAM_TIER' };
+
+    // 失败限流（只计失败）：按 设备行 + 来源 IP 1 分钟窗口，失败超过 20 次 → 429
+    const failKey = `${auth?.deviceRowId || auth?.deviceId || 'unknown'}:${String(clientIp || 'unknown')}`;
+    this.assertTeamLoginAllowed(failKey);
+
+    const email = typeof emailRaw === 'string' ? emailRaw.trim() : '';
+    const password = typeof passwordRaw === 'string' ? passwordRaw : '';
+    if (!email || !password || email.length > 254 || password.length > 200) {
+      this.bumpTeamLoginFail(failKey);
+      return { ok: false, code: 'INVALID_CREDENTIALS' };
+    }
+
+    // 邮箱大小写不敏感匹配（users.email 唯一约束区分大小写，精确命中的行优先）
+    const userRows: any[] = await this.dataSource.query(
+      `SELECT id, name, email, password_hash, created_at
+         FROM users
+        WHERE lower(email) = lower($1)
+        ORDER BY (email = $1) DESC, created_at ASC
+        LIMIT 1`,
+      [email],
+    );
+    const user = userRows[0];
+    let passOk = false;
+    if (user && typeof user.password_hash === 'string' && user.password_hash.length === 60) {
+      try {
+        passOk = await bcrypt.compare(password, user.password_hash);
+      } catch {
+        passOk = false;
+      }
+    }
+    // 不区分「邮箱不存在 / 密码错」，同时覆盖微信注册未设密码（password_hash 为空串）的账号
+    if (!user || !passOk) {
+      this.bumpTeamLoginFail(failKey);
+      return { ok: false, code: 'INVALID_CREDENTIALS' };
+    }
+
+    // 实时查在册（不缓存）：团长移除成员后下一次调用立即拒绝
+    const memberRows: any[] = await this.dataSource.query(
+      `SELECT role FROM team_members WHERE team_id = $1 AND user_id = $2 LIMIT 1`,
+      [team.id, user.id],
+    );
+    const member = memberRows[0];
+    if (!member) {
+      this.bumpTeamLoginFail(failKey);
+      return { ok: false, code: 'NOT_IN_TEAM' };
+    }
+
+    const countRows: any[] = await this.dataSource.query(
+      `SELECT COUNT(*)::int AS cnt FROM team_members WHERE team_id = $1`,
+      [team.id],
+    );
+    return {
+      ok: true,
+      user: {
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: String(member.role || 'viewer'),
+        is_owner: String(member.role) === 'owner' || user.id === team.owner_user_id,
+      },
+      team: {
+        id: team.id,
+        name: team.name,
+        seats: subscriptionSeats(sub),
+        used: Number(countRows[0]?.cnt || 0),
+        expires_at: iso(sub.expires_at),
+      },
+    };
+  }
+
+  /** 失败次数超限 → 429（返回体与全局 RateLimitGuard 的 429 结构一致，便于 CES 统一处理） */
+  private assertTeamLoginAllowed(key: string): void {
+    const b = this.teamLoginFails.get(key);
+    if (!b) return;
+    if (Date.now() >= b.resetAt) {
+      this.teamLoginFails.delete(key);
+      return;
+    }
+    if (b.count >= CesService.TEAM_LOGIN_FAIL_LIMIT) {
+      throw new HttpException(
+        {
+          error: { code: 'RATE_LIMITED', message: '登录尝试过于频繁，请稍后再试' },
+          retryAfter: Math.ceil((b.resetAt - Date.now()) / 1000),
+        },
+        429,
+      );
+    }
+  }
+
+  private bumpTeamLoginFail(key: string): void {
+    const now = Date.now();
+    const b = this.teamLoginFails.get(key);
+    if (!b || now >= b.resetAt) {
+      if (this.teamLoginFails.size > 5000) {
+        for (const [k, v] of this.teamLoginFails) if (now >= v.resetAt) this.teamLoginFails.delete(k);
+      }
+      this.teamLoginFails.set(key, { count: 1, resetAt: now + CesService.TEAM_LOGIN_FAIL_WINDOW_MS });
+      return;
+    }
+    b.count += 1;
   }
 
   // ───────────────────────── 价格表 ─────────────────────────

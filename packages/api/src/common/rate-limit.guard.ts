@@ -51,6 +51,9 @@ const READONLY_WHITELIST = [
   // 放开销路：攻击者要打这两个接口必须先持有合法 token，防爬能力不受影响。
   '/api/auth/me', // 当前用户资料：单次主键查询，成本与 subscriptions/count 同级
   '/api/teams/my', // 我的团队：单次 join 查询；注意精确匹配，不影响 /api/teams/:id
+  // CES 团队版成员名单：凭设备令牌鉴权、幂等只读；同办公室多人共享出口 IP 或配置页轮询时
+  // 不应撞「每 IP 120/min」被 429（设备侧另有登录失败限流，见 CesService.teamMemberLogin）。
+  '/api/ces/team',
 ];
 
 /**

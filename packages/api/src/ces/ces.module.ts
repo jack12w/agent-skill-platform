@@ -12,7 +12,8 @@ import { CesWalletService } from './ces-wallet.service';
  *
  * 完全独立的旁路模块：
  *  - 不注册任何 TypeORM 实体（全部用参数化原生 SQL，避免 synchronize:false 下的 schema 漂移）；
- *  - 只读查询既有 plugin_devices / plugins / users / plugin_subscriptions（经 resolvePluginSubscription）；
+ *  - 只读查询既有 plugin_devices / plugins / users / plugin_subscriptions（经 resolvePluginSubscription）
+ *    及 teams / team_members（团队版成员名单与席位，只读）；
  *  - 自有表仅 ces_ai_prices / ces_ai_usage（migrations/0049_ces_ai.sql，幂等新建）、
  *    ces_ai_wallet / ces_ai_wallet_ledger（migrations/0053_ces_ai_wallet.sql）与
  *    ces_device_heartbeat（migrations/0055_ces_heartbeat.sql，设备心跳序号，按 plugin_devices.id 计数）；
