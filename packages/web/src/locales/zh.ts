@@ -1142,6 +1142,14 @@ const zh = {
     noDevicesForPlan: '本卡暂无已授权设备',
     teamSeatsHint: '团队版按账号数计费：把成员邀请进团队，对方登录自己的插件即可使用；每人可在自己电脑上授权 1 台设备。',
     devicesUsedLoading: '设备授权数加载中…',
+    /** CES 设备硬件校验（CR-20270103-P1）：账号页设备面板 */
+    deviceFpTitle: '设备硬件校验',
+    deviceFpRemaining: '本年度还可换机 {n} 次',
+    deviceFpNone: '未绑定',
+    deviceFpMatched: '已绑定',
+    deviceFpMismatch: '硬件有变化',
+    deviceFpSuspended: '需重新激活',
+    deviceFpHint: '更换主板等核心硬件后需重新激活；每年最多换机 5 次，用完请联系客服。',
     /** 档位能力（2026-10-29 设备级鉴权）：AI 跟着「团队档 + 该设备绑在这一档」走 */
     planHasAi: '含 AI 数据功能',
     /** 个人档卡片上、且账号另有团队档时显示 —— 解释「换台机器 AI 就没了」不是故障 */

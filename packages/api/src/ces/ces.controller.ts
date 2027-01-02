@@ -45,8 +45,8 @@ export class CesController {
   @Post('device/check')
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
-  deviceCheck(@Body() body: any) {
-    return this.ces.deviceCheck(body || {});
+  deviceCheck(@Body() body: any, @Headers('x-ces-device-fp') fp?: string) {
+    return this.ces.deviceCheck(body || {}, fp);
   }
 
   @Post('ai/chat/completions')
@@ -97,16 +97,20 @@ export class CesController {
 
   /**
    * 设备令牌鉴权 + 统一错误映射（401 REAUTH / 402 SUBSCRIPTION_EXPIRED / 403 WRONG_PLUGIN）。
+   * 2027-01 指纹：401 DEVICE_MISMATCH / 401 REBIND_LIMIT_REACHED（形状同 REAUTH）。
    * 新路由统一走这里，不再复制 usage()/me() 里的那段三段映射。
    */
-  private async authenticateOrThrow(deviceId: string, deviceToken: string) {
-    const auth = await this.ces.authenticate(deviceToken, deviceId);
+  private async authenticateOrThrow(deviceId: string, deviceToken: string, fp?: string) {
+    const auth = await this.ces.authenticate(deviceToken, deviceId, fp);
     if (!auth.ok) {
       if (auth.code === 'SUBSCRIPTION_EXPIRED') {
         throw new HttpException({ error: { code: auth.code, message: auth.message } }, 402);
       }
       if (auth.code === 'WRONG_PLUGIN') {
         throw new HttpException({ error: { code: auth.code, message: auth.message } }, 403);
+      }
+      if (auth.code === 'DEVICE_MISMATCH' || auth.code === 'REBIND_LIMIT_REACHED') {
+        throw new HttpException({ error: { code: auth.code, message: auth.message } }, 401);
       }
       throw new HttpException({ error: { code: 'REAUTH', message: auth.message } }, 401);
     }
@@ -122,8 +126,9 @@ export class CesController {
   async team(
     @Headers('x-ces-device-id') deviceId: string,
     @Headers('x-ces-device-token') deviceToken: string,
+    @Headers('x-ces-device-fp') fp?: string,
   ) {
-    const auth = await this.authenticateOrThrow(deviceId, deviceToken);
+    const auth = await this.authenticateOrThrow(deviceId, deviceToken, fp);
     return this.ces.teamInfo(auth);
   }
 
@@ -138,10 +143,11 @@ export class CesController {
   async teamLogin(
     @Headers('x-ces-device-id') deviceId: string,
     @Headers('x-ces-device-token') deviceToken: string,
+    @Headers('x-ces-device-fp') fp: string,
     @Req() req: Request,
     @Body() body: any,
   ) {
-    const auth = await this.authenticateOrThrow(deviceId, deviceToken);
+    const auth = await this.authenticateOrThrow(deviceId, deviceToken, fp);
     return this.ces.teamMemberLogin(auth, body?.email, body?.password, req?.ip);
   }
 
@@ -150,16 +156,20 @@ export class CesController {
   async usage(
     @Headers('x-ces-device-id') deviceId: string,
     @Headers('x-ces-device-token') deviceToken: string,
+    @Headers('x-ces-device-fp') fp: string,
     @Query('since') since?: string,
     @Query('limit') limit?: string,
   ) {
-    const auth = await this.ces.authenticate(deviceToken, deviceId);
+    const auth = await this.ces.authenticate(deviceToken, deviceId, fp);
     if (!auth.ok) {
       if (auth.code === 'SUBSCRIPTION_EXPIRED') {
         throw new HttpException({ error: { code: auth.code, message: auth.message } }, 402);
       }
       if (auth.code === 'WRONG_PLUGIN') {
         throw new HttpException({ error: { code: auth.code, message: auth.message } }, 403);
+      }
+      if (auth.code === 'DEVICE_MISMATCH' || auth.code === 'REBIND_LIMIT_REACHED') {
+        throw new HttpException({ error: { code: auth.code, message: auth.message } }, 401);
       }
       throw new HttpException({ error: { code: 'REAUTH', message: auth.message } }, 401);
     }
@@ -172,14 +182,18 @@ export class CesController {
   async me(
     @Headers('x-ces-device-id') deviceId: string,
     @Headers('x-ces-device-token') deviceToken: string,
+    @Headers('x-ces-device-fp') fp: string,
   ) {
-    const auth = await this.ces.authenticate(deviceToken, deviceId);
+    const auth = await this.ces.authenticate(deviceToken, deviceId, fp);
     if (!auth.ok) {
       if (auth.code === 'SUBSCRIPTION_EXPIRED') {
         throw new HttpException({ error: { code: auth.code, message: auth.message } }, 402);
       }
       if (auth.code === 'WRONG_PLUGIN') {
         throw new HttpException({ error: { code: auth.code, message: auth.message } }, 403);
+      }
+      if (auth.code === 'DEVICE_MISMATCH' || auth.code === 'REBIND_LIMIT_REACHED') {
+        throw new HttpException({ error: { code: auth.code, message: auth.message } }, 401);
       }
       throw new HttpException({ error: { code: 'REAUTH', message: auth.message } }, 401);
     }

@@ -94,6 +94,41 @@ interface DeviceResp {
   tiers?: DeviceTier[];
 }
 
+/** CES 设备硬件指纹（GET /api/ces/device-fp/mine，仅 CES 插件调用；其它插件无此接口） */
+interface DeviceFpRow {
+  device_id: string;
+  fp_status: 'unbound' | 'matched' | 'mismatch' | 'suspended' | 'disabled';
+  fp_score?: number | null;
+  fp_bound_at?: string | null;
+  fp_last_mismatch_at?: string | null;
+  fp_suspended?: boolean;
+}
+interface DeviceFpResp {
+  mode: 'off' | 'observe' | 'enforce';
+  threshold: number;
+  rebind_limit: number;
+  remaining_rebinds: number | null;
+  devices: DeviceFpRow[];
+}
+
+/** CES 主插件 slug（降级时后端默认值；用户在档位商品下买，设备仍挂在主插件 id 上） */
+const CES_SLUG = 'ces-business-hub';
+
+function fpStatusView(status: string | undefined): { key: string; cls: string } | null {
+  switch (status) {
+    case 'matched':
+      return { key: 'plugins.deviceFpMatched', cls: 'text-emerald-600' };
+    case 'mismatch':
+      return { key: 'plugins.deviceFpMismatch', cls: 'text-amber-600' };
+    case 'suspended':
+      return { key: 'plugins.deviceFpSuspended', cls: 'text-red-600' };
+    case 'unbound':
+      return { key: 'plugins.deviceFpNone', cls: 'text-neutral-400' };
+    default:
+      return null;
+  }
+}
+
 function authHeaders(): Record<string, string> {
   try {
     const token = localStorage.getItem('token');
@@ -156,6 +191,8 @@ export default function MyPluginsPage() {
   const [payInfo, setPayInfo] = useState<{ id: string; name?: string; price: number } | null>(null);
   /** 无订阅行时仍要能解绑：记下插件族主行 id，设备数据直接复用 deviceData */
   const [orphanPluginIds, setOrphanPluginIds] = useState<string[]>([]);
+  /** CES 设备硬件指纹状态（只读）：键为插件族主行 id；失败静默，不阻塞设备面板 */
+  const [fpData, setFpData] = useState<Record<string, DeviceFpResp>>({});
 
   // 子 TAB：我的插件订阅 | 密钥管理（T302：AI 取数密钥，AiKeysPanel 自包含）
   const [view, setView] = useState<'subs' | 'keys'>('subs');
@@ -171,6 +208,24 @@ export default function MyPluginsPage() {
   // 内联改名：一次只允许改一行（`${pluginId}:${deviceId}`），避免多点并发写同一张表
   const [renameKey, setRenameKey] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState('');
+
+  /** 拉取 CES 指纹状态（只读；非 CES 不调用；失败静默，不影响设备面板） */
+  const loadFp = async (rootPluginId: string) => {
+    try {
+      const res = await apiFetch(
+        `/api/ces/device-fp/mine?pluginId=${encodeURIComponent(rootPluginId)}`,
+      );
+      if (!res.ok) return;
+      const data: DeviceFpResp = await res.json();
+      setFpData((prev) => ({ ...prev, [rootPluginId]: data }));
+    } catch {
+      /* 静默：指纹状态是附加信息，拉取失败不挡设备管理 */
+    }
+  };
+
+  const preloadFp = async (rootPluginIds: string[]) => {
+    await Promise.all(rootPluginIds.map((id) => loadFp(id)));
+  };
 
   const load = async () => {
     if (!getUserId()) {
@@ -208,6 +263,9 @@ export default function MyPluginsPage() {
         const map: Record<string, Plugin> = {};
         for (const p of list) map[p.id] = p;
         setPlugins(map);
+        // CES 设备硬件指纹（只读；账号页只对 CES 主插件拉一次）
+        const cesRootIds = list.filter((p) => p.slug === CES_SLUG).map((p) => p.id);
+        if (cesRootIds.length) void preloadFp(cesRootIds);
         /**
          * 「任何状态都能解绑」的最后一环：连订阅行都没有时，页面原本只显示
          * 「暂无数据」，设备彻底没有入口。按插件族主行拉一次设备列表，
@@ -625,6 +683,11 @@ export default function MyPluginsPage() {
                 d.subscription_id === s.id ||
                 (s.id === fallbackSubId && !d.subscription_id),
             );
+            // CES 设备硬件指纹（只读）：仅 CES 插件显示；平台开关 off 时整块不显示
+            const cesRootId = p?.parent_plugin_id || s.plugin_id;
+            const isCesPlugin = (plugins[cesRootId] || p)?.slug === CES_SLUG;
+            const fpInfo = isCesPlugin ? fpData[cesRootId] : undefined;
+            const showFp = !!fpInfo && fpInfo.mode !== 'off';
             return (
               <div key={s.id} className="bg-white border border-neutral-200 rounded-xl p-4">
                 <div className="flex items-center justify-between gap-3">
@@ -726,6 +789,18 @@ export default function MyPluginsPage() {
                       </button>
                     </div>
 
+                    {showFp && fpInfo && (
+                      <div className="mt-2 rounded-md border border-neutral-200 bg-white px-2.5 py-1.5 text-[11px] leading-relaxed text-neutral-500">
+                        <span className="text-neutral-600">{t('plugins.deviceFpTitle')}</span>
+                        {typeof fpInfo.remaining_rebinds === 'number' && (
+                          <span className="ml-2">
+                            {t('plugins.deviceFpRemaining', { n: fpInfo.remaining_rebinds })}
+                          </span>
+                        )}
+                        <div className="mt-0.5 text-neutral-400">{t('plugins.deviceFpHint')}</div>
+                      </div>
+                    )}
+
                     {open && (
                       <div className="mt-3 border-t border-neutral-200 pt-3">
                         {deviceLoading === s.plugin_id && !dd ? (
@@ -743,6 +818,10 @@ export default function MyPluginsPage() {
                               const rowKey = `${s.id}:${d.device_id}`;
                               const editing = renameKey === rowKey;
                               const rowBusy = deviceBusy === rowKey;
+                              const fpr = showFp
+                                ? fpInfo?.devices?.find((x) => x.device_id === d.device_id)
+                                : undefined;
+                              const fpv = fpr ? fpStatusView(fpr.fp_status) : null;
                               return (
                                 <li
                                   key={d.device_id}
@@ -794,6 +873,11 @@ export default function MyPluginsPage() {
                                         </div>
                                         <div className="text-[11px] text-neutral-400">
                                           {t('plugins.lastSeen')} {fmtDate(d.last_seen_at)}
+                                          {fpv ? (
+                                            <span className={`ml-2 ${fpv.cls}`}>
+                                              · {t(fpv.key)}
+                                            </span>
+                                          ) : null}
                                         </div>
                                       </>
                                     )}

@@ -250,13 +250,17 @@ export class CesAiService {
   private async authOrFail(headers: Record<string, any>) {
     const token = headers['x-ces-device-token'];
     const did = headers['x-ces-device-id'];
-    const auth = await this.ces.authenticate(token, did);
+    const fp = headers['x-ces-device-fp'];
+    const auth = await this.ces.authenticate(token, did, fp);
     if (!auth.ok) {
       if (auth.code === 'SUBSCRIPTION_EXPIRED') {
         fail(402, 'SUBSCRIPTION_EXPIRED', auth.message);
       }
       if (auth.code === 'WRONG_PLUGIN') {
         fail(403, 'WRONG_PLUGIN', auth.message);
+      }
+      if (auth.code === 'DEVICE_MISMATCH' || auth.code === 'REBIND_LIMIT_REACHED') {
+        fail(401, auth.code, auth.message);
       }
       fail(401, 'REAUTH', auth.message);
     }

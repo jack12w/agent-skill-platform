@@ -17,6 +17,7 @@ import { resolvePluginSubscription } from '../plugins/plugin-entitlement-resolve
 import { isTeamTier, subscriptionSeats } from '../plugins/plugin-auth.util';
 import { CesUsageQueueService } from './ces-usage-queue.service';
 import { CesWalletService, WALLET_CURRENCY } from './ces-wallet.service';
+import { CesDeviceFpService, FpView } from './ces-device-fp.service';
 
 /** 设备令牌绝对有效期（与 plugins-auth.service.ts 的 TOKEN_MAX_AGE_MS 保持一致：90 天） */
 const TOKEN_MAX_AGE_MS = 90 * 24 * 60 * 60 * 1000;
@@ -71,9 +72,11 @@ export type DeviceAuthResult = {
   expiresAt?: string | null;
   ownerEmail?: string | null;
   ownerName?: string | null;
+  /** 设备指纹评估结果（off 模式下 status=disabled） */
+  fp?: FpView;
   /** 仅 ok=false 时存在 */
   httpStatus?: number;
-  code?: 'REAUTH' | 'SUBSCRIPTION_EXPIRED' | 'WRONG_PLUGIN';
+  code?: 'REAUTH' | 'SUBSCRIPTION_EXPIRED' | 'WRONG_PLUGIN' | 'DEVICE_MISMATCH' | 'REBIND_LIMIT_REACHED';
   message?: string;
   extra?: Record<string, any>;
 };
@@ -164,6 +167,7 @@ export class CesService {
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly usageQueue: CesUsageQueueService,
     private readonly wallet: CesWalletService,
+    private readonly deviceFp: CesDeviceFpService,
   ) {}
 
   // ───────────────────────── 设备鉴权 ─────────────────────────
@@ -172,8 +176,18 @@ export class CesService {
    * 校验设备令牌。所有 /api/ces/* 共用。
    * 失败不区分「令牌不存在/不匹配/已吊销」（统一 REAUTH，防探测）；订阅到期单独返回
    * SUBSCRIPTION_EXPIRED（与既有 entitlement 语义一致）。
+   *
+   * 2027-01 设备指纹（migrations/0056）：令牌/订阅通过后，用请求头 `X-CES-Device-Fp`
+   * 统一评估（首绑 / 漂移吸收 / 换绑额度 / 不匹配挂起）——任一 CES 接口即拦，不等 6h 心跳。
+   * off 模式不解析不比对，行为与旧版一致；失败码 DEVICE_MISMATCH / REBIND_LIMIT_REACHED。
+   * opts.touch=true（device/check）时回带 remaining_rebinds 并刷新 last_seen_at / last_score。
    */
-  async authenticate(deviceTokenRaw: unknown, deviceIdRaw: unknown): Promise<DeviceAuthResult> {
+  async authenticate(
+    deviceTokenRaw: unknown,
+    deviceIdRaw: unknown,
+    fpRaw?: unknown,
+    opts?: { touch?: boolean },
+  ): Promise<DeviceAuthResult> {
     const token = String(deviceTokenRaw || '').trim();
     const did = String(deviceIdRaw || '').trim();
     if (!token || !did) {
@@ -241,6 +255,27 @@ export class CesService {
       `SELECT email, name FROM users WHERE id = $1 LIMIT 1`,
       [d.user_id],
     );
+
+    // 设备硬件指纹评估（0056）：off 模式直接返回 disabled，不读写指纹表
+    const fpRes = await this.deviceFp.evaluate({
+      deviceRowId: d.id,
+      userId: d.user_id,
+      pluginId: d.plugin_id,
+      subscriptionId: d.subscription_id || null,
+      tokenIssuedAt: d.token_issued_at || null,
+      fpRaw,
+      touch: !!opts?.touch,
+    });
+    if (!fpRes.ok) {
+      return {
+        ok: false,
+        httpStatus: 401,
+        code: fpRes.code,
+        message: fpRes.message,
+        fp: fpRes.fp,
+      };
+    }
+
     this.dataSource
       .query(`UPDATE plugin_devices SET last_seen_at = now() WHERE id = $1`, [d.id])
       .catch(() => {});
@@ -256,6 +291,7 @@ export class CesService {
       expiresAt: iso(sub?.expires_at),
       ownerEmail: owner[0]?.email ?? null,
       ownerName: owner[0]?.name ?? null,
+      fp: fpRes.fp,
     };
   }
 
@@ -1122,8 +1158,9 @@ export class CesService {
   }
 
   /** GET /api/ces/device/check —— 任意情况 2xx 返回，结果看 body（CES 客户端契约） */
-  async deviceCheck(body: any): Promise<Record<string, any>> {
-    const auth = await this.authenticate(body?.device_token, body?.device_id);
+  async deviceCheck(body: any, fpRaw?: unknown): Promise<Record<string, any>> {
+    // touch=true：本次心跳回带 remaining_rebinds，并刷新 ces_device_fp.last_seen_at / last_score
+    const auth = await this.authenticate(body?.device_token, body?.device_id, fpRaw, { touch: true });
     if (!auth.ok) {
       if (auth.code === 'SUBSCRIPTION_EXPIRED') {
         return {
@@ -1134,6 +1171,10 @@ export class CesService {
         };
       }
       if (auth.code === 'WRONG_PLUGIN') {
+        return { valid: false, code: auth.code, message: auth.message };
+      }
+      // 设备指纹不匹配 / 换机额度用完：与 REAUTH 一样是失败回执（不写心跳计数）
+      if (auth.code === 'DEVICE_MISMATCH' || auth.code === 'REBIND_LIMIT_REACHED') {
         return { valid: false, code: auth.code, message: auth.message };
       }
       return { valid: false, code: 'REAUTH', message: auth.message };
@@ -1161,6 +1202,8 @@ export class CesService {
     if (!hb[0]) throw new Error('device heartbeat counter unavailable');
     return {
       valid: true,
+      // 设备指纹回执（CR-20270103-P1 v2）：off 时 status=disabled / score=null
+      device_fp: auth.fp || { status: 'disabled', score: null, bound_at: null, remaining_rebinds: null },
       status: auth.subscription?.status ?? 'active',
       plan: auth.subscription?.plan ?? null,
       tier: isTeamTier(auth.subscription) ? 'team' : 'personal',

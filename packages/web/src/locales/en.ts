@@ -1129,6 +1129,14 @@ const en = {
     noDevicesForPlan: 'No device authorized under this plan yet',
     teamSeatsHint: 'Team plans are billed per account: invite members into the team and they can use their own plugin login; each member may authorize 1 device.',
     devicesUsedLoading: 'Loading authorized device count…',
+    /** CES device hardware check (CR-20270103-P1): account page device panel */
+    deviceFpTitle: 'Device hardware check',
+    deviceFpRemaining: '{n} device changes left this year',
+    deviceFpNone: 'Not bound',
+    deviceFpMatched: 'Bound',
+    deviceFpMismatch: 'Hardware changed',
+    deviceFpSuspended: 'Reactivate required',
+    deviceFpHint: 'Reactivate after changing core hardware such as the motherboard. Up to 5 device changes per year; contact support when exhausted.',
     /** Plan capability (2026-10-29 device-level auth): AI follows "team plan + this device is bound to it" */
     planHasAi: 'Includes AI data features',
     /** Shown on a personal plan card when the account also holds a team plan */
